@@ -6,6 +6,7 @@ const KEYS = {
   confirmed: 'krd.doctorConfirmed.v1',
   profile: 'krd.profile.v1',
   onboarded: 'krd.onboarded.v1',
+  voiceAnswer: 'krd.voiceAnswer.v1',
 };
 
 // 最多保存的记录条数（每天练 3 组，约半年）。超过后丢掉最早的。
@@ -104,6 +105,15 @@ export function isOnboarded() {
 
 export function setOnboarded(value) {
   return write(KEYS.onboarded, !!value);
+}
+
+// 做完一组后用语音回答“疼不疼”（默认开；用户关掉后记住）
+export function isVoiceAnswerOn() {
+  return read(KEYS.voiceAnswer, true) !== false;
+}
+
+export function setVoiceAnswerOn(value) {
+  return write(KEYS.voiceAnswer, !!value);
 }
 
 // 连续训练天数：从今天（或昨天）往前数，每天至少有一条记录

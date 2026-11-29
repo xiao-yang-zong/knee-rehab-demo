@@ -23,6 +23,7 @@
     <symbol id="i-today" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="3.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="15" r="2" fill="currentColor"/></symbol>
     <symbol id="i-chart" viewBox="0 0 24 24"><path d="M5 20V12M10 20V6M15 20v-9M20 20V9" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
     <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10.5 18.5h3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
     <symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 20.5c.8-4 3.6-6 7-6s6.2 2 7 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.6l1.4-2h5l1.4 2h1.6A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12.5" r="3.4" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
@@ -275,6 +276,11 @@
         <div id="after-ask">
           <h2 class="ask" id="after-ask-text">膝盖现在感觉怎么样？</h2>
           <div class="faces" id="faces"></div>
+          <div class="listen" id="after-listen" hidden aria-live="polite">
+            <p class="listen-status"><span class="mic-dot" aria-hidden="true"></span><span id="after-listen-text">正在听</span></p>
+            <button type="button" class="btn plain listen-btn" id="after-listen-btn" hidden><svg><use href="#i-mic"/></svg><span>点一下，用语音回答</span></button>
+            <p class="listen-note">也可以直接点上面的选项。语音由浏览器的识别服务转成文字，需要联网；摄像头画面仍只在本机处理。<button type="button" class="link-btn" id="after-listen-off">不用语音</button></p>
+          </div>
         </div>
 
         <div class="advice" id="after-advice" hidden><p id="after-advice-text"></p></div>
@@ -395,6 +401,7 @@
           <button type="button" class="row link-row" data-action="report"><span class="r-icon tint"><svg><use href="#i-doc"/></svg></span><span class="row-text">生成训练摘要，发给康复师</span><svg class="chev"><use href="#i-chev"/></svg></button>
           <a class="row link-row" href="#setup/1"><span class="r-icon green"><svg><use href="#i-person"/></svg></span><span class="row-text">我的情况</span><span class="row-value" id="rec-profile"></span><svg class="chev"><use href="#i-chev"/></svg></a>
           <label class="row"><span class="r-icon blue"><svg><use href="#i-steth"/></svg></span><span class="row-text">医生允许我在家训练</span><input type="checkbox" class="switch" id="doctor-switch" /></label>
+          <label class="row"><span class="r-icon tint"><svg><use href="#i-mic"/></svg></span><span class="row-text">做完一组用语音回答感觉<small class="row-sub" id="voice-answer-sub"></small></span><input type="checkbox" class="switch" id="voice-answer-switch" /></label>
           <a class="row link-row" href="#tips"><span class="r-icon orange"><svg><use href="#i-bulb"/></svg></span><span class="row-text">训练小贴士</span><svg class="chev"><use href="#i-chev"/></svg></a>
           <a class="row link-row" href="#about"><span class="r-icon gray"><svg><use href="#i-info"/></svg></span><span class="row-text">关于与免责声明</span><svg class="chev"><use href="#i-chev"/></svg></a>
         </div>
@@ -430,6 +437,7 @@
         <h3 class="section-label">你的数据</h3>
         <div class="group">
           <div class="row icon-row"><span class="r-icon tint"><svg><use href="#i-camera"/></svg></span><span class="row-text">摄像头画面只在你的设备上处理，不上传、不保存。</span></div>
+          <div class="row icon-row"><span class="r-icon tint"><svg><use href="#i-mic"/></svg></span><span class="row-text">做完一组后的“语音回答”用的是浏览器自带的语音识别：声音会发给浏览器厂商（Apple、Google 等）的识别服务转成文字，需要联网，只在这一页听一句话。不想用可以在“记录”里关掉，点选项效果一样。</span></div>
           <div class="row icon-row"><span class="r-icon green"><svg><use href="#i-lock"/></svg></span><span class="row-text">训练记录和“我的情况”只存在这台设备的浏览器里，不需要账号。</span></div>
           <div class="row icon-row"><span class="r-icon gray"><svg><use href="#i-trash"/></svg></span><span class="row-text">可以在“记录 → 清除全部数据”随时删除。清除浏览器数据或换手机，记录也会丢失。</span></div>
         </div>

@@ -49,3 +49,18 @@ export function stopSpeaking() {
   importantUntil = 0;
   if (voiceSupported()) window.speechSynthesis.cancel();
 }
+
+// 等朗读播完再做下一件事（例如开始听用户说话，免得把自己的朗读当成回答）。
+// 部分浏览器 speaking 状态不准，所以最多等 maxMs。
+export function whenQuiet(maxMs = 6000) {
+  return new Promise((resolve) => {
+    if (!voiceSupported()) { resolve(); return; }
+    const t0 = Date.now();
+    const tick = () => {
+      const busy = window.speechSynthesis.speaking || window.speechSynthesis.pending;
+      if (!busy || Date.now() - t0 > maxMs) setTimeout(resolve, 250);
+      else setTimeout(tick, 150);
+    };
+    setTimeout(tick, 200);
+  });
+}

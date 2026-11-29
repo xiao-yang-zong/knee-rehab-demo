@@ -428,6 +428,17 @@ svg.demo { display: block; width: 100%; height: auto; max-height: 200px; }
 .face-btn.selected[data-level="green"] { border-color: var(--green-ui); background: var(--green-soft); }
 .face-btn.selected[data-level="yellow"] { border-color: var(--orange); background: var(--orange-soft); }
 .face-btn.selected[data-level="red"] { border-color: var(--red); background: var(--red-soft); }
+.listen { margin: 14px 0 0; text-align: center; }
+.listen-status { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; font-weight: 600; color: var(--label); }
+.mic-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--red); flex: none; }
+.listen[data-state="on"] .mic-dot { animation: mic-pulse 1.2s ease-in-out infinite; }
+.listen:not([data-state="on"]) .mic-dot { background: var(--label-3); }
+@keyframes mic-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.75); } }
+@media (prefers-reduced-motion: reduce) { .listen[data-state="on"] .mic-dot { animation: none; } }
+.listen-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; margin: 8px auto 0; }
+.listen-btn svg { width: 20px; height: 20px; }
+.listen-note { margin: 8px 0 0; font-size: 12px; line-height: 17px; color: var(--label-2); }
+.row-sub { display: block; font-size: 12px; line-height: 16px; color: var(--label-2); margin-top: 2px; }
 .advice { margin: 18px 0 0; border-radius: 18px; padding: 14px 16px; text-align: left; font-size: 15px; line-height: 21px; animation: rise .35s var(--ease); }
 .advice p { margin: 0; }
 .advice.green { background: var(--green-soft); }
