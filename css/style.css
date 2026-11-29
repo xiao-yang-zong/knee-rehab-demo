@@ -611,3 +611,4 @@ html[data-nav="fade"]::view-transition-new(root) { animation: .22s ease both vt-
 .th-actions { display: flex; gap: 8px; }
 .btn.small { min-height: 40px; font-size: 15px; padding: 0 14px; width: auto; flex: 1; }
 .btn.small.plain { background: var(--fill); color: var(--tint); }
+.listen[data-state="done"] .listen-note { display: none; }

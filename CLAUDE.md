@@ -3,9 +3,9 @@
 开始工作前按顺序读：本文件 → docs/HANDOFF.md（2026-10-28 的全部决策、原因、风险、待办，从桌面端 Work 模式交接过来）→ PROJECT.md（项目背景、红线、动作参数、核心逻辑、版本记录）。端到端测试脚本和用法在 tests/e2e/README.md。
 
 ## 现在的状态（2026-10-28）
-- 版本 v1.0（关节选择 + 踝泵、课程、康复师、医嘱护栏；v0.9 的识别算法不变），已部署：https://www.rehabgo.online （同一个站：https://rehabgo.pages.dev）
+- 版本 v1.1（踝点修正、语音回答疼不疼、开源 TTS 预录播报；见 PROJECT.md 第 8 节）。v1.0（关节选择 + 踝泵、课程、康复师、医嘱护栏；v0.9 的识别算法不变），已部署：https://www.rehabgo.online （同一个站：https://rehabgo.pages.dev）
 - 最新提交用 git log 查看；本地和 GitHub（xiao-yang-zong/knee-rehab-demo，公开）保持同步，push 后 1–2 分钟线上自动更新
-- 单元测试 85 个全部通过（npm test）
+- 单元测试 107 个全部通过（npm test）
 - 比赛：2026 中国消费名品产业创新大赛，校内提交 10/30，截止 10/31
 
 ## 部署方式

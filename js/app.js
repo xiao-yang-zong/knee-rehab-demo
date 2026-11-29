@@ -23,6 +23,7 @@ import { createBoneCheck } from './bones.js';
 import { fixAnkles } from './ankle-fix.js';
 import { listen, listenSupported, errorKind } from './listen.js';
 import { parseAlternatives } from './pain-speech.js';
+import { createLines } from './speech-lines.js';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -650,6 +651,7 @@ function renderPrep(id) {
 
   $('#prep-steps').innerHTML = `<li class="row prep-posture"><span class="num ghost">${icon('person')}</span><span class="row-text">${esc(ex.posture)}</span></li>`
     + ex.steps.map((s, k) => `<li class="row"><span class="num">${k + 1}</span><span class="row-text">${esc(s)}</span></li>`).join('');
+  voice.prefetch(Object.values(ex.prompts).filter((t) => t && !t.includes('{n}'))); // 先下载这个动作的口令录音
   $('#prep-camera').textContent = app.copy.clothingTip ? `${ex.camera}${app.copy.clothingTip}` : ex.camera;
   $('#prep-caution').textContent = ex.caution || '';
   $('#prep-angle-note').textContent = app.copy.angleNote || '';
@@ -892,9 +894,9 @@ function onFrame(session, frame, canvas) {
       showPrompt(ex.prompts.hold_broken, 'broken', 0);
       break;
     case 'held': showPrompt(ex.prompts.held, 'held', 0); break;
-    case 'rep': showPrompt(ex.prompts.rep.replace('{n}', snap.reps), 'rep', 0); break;
+    case 'rep': showPrompt(app.lines.rep(snap.reps, ex.reps, ex.prompts.rep.replace('{n}', snap.reps)), 'rep', 0); break;
     case 'done':
-      showPrompt(ex.prompts.done, 'done', 0);
+      showPrompt(app.lines.done(ex.prompts.done), 'done', 0);
       finishSession();
       break;
     default: break;
@@ -1064,7 +1066,7 @@ async function askPainByVoice(r) {
   setListenUI('wait', '读完问题后开始听…');
   await voice.whenQuiet(); // 等“动作完成了”这句读完
   if (gen !== listenState.gen) return;
-  voice.speak(`${jointWord(jointOf(r.ex))}现在感觉怎么样？可以直接说：不疼、有点疼，或者很疼。`, { key: 'ask-pain', minGapMs: 0 });
+  voice.speak(app.lines.askPain(jointOf(r.ex)), { key: 'ask-pain', minGapMs: 0 });
   await voice.whenQuiet(8000);
   if (gen !== listenState.gen) return;
   startPainListening({ fromTap: false });
@@ -1162,7 +1164,7 @@ function onFeeling(level, { byVoice = false } = {}) {
   });
   const opt = app.copy.painAfterOptions.find((o) => o.level === level);
   if (level === 'red') voice.speak(opt.advice, { force: true });
-  else if (byVoice) voice.speak(`好的，${opt.label}。${opt.advice}`, { force: true });
+  else if (byVoice) voice.speak(app.lines.confirm(level, opt.label, opt.advice), { force: true });
   applyFeeling(level);
   if (byVoice && level !== 'red') autoNext();
 }
@@ -1613,6 +1615,10 @@ async function init() {
     app.exercises = [...ex.exercises].sort((a, b) => a.priority - b.priority);
     app.safety = safety;
     app.copy = copy;
+    // 播报文案的变体（config/voice.json）和预录音频清单：读不到不影响使用，退回 exercises.json 的原句和系统朗读
+    const voiceCfg = await loadJSON('config/voice.json').catch(() => ({}));
+    app.lines = createLines(voiceCfg);
+    voice.loadAudio('assets/audio/manifest.json');
     $('#stop-btn').textContent = copy.stopButton;
   } catch (err) {
     document.querySelector('#app').innerHTML =

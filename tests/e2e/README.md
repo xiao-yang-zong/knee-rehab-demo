@@ -15,6 +15,7 @@ npm i -D playwright && npx playwright install chromium
 | live-model.cjs | 不替换模型，测真实 MediaPipe 加载时间、模型文件大小、外部请求（可以直接对线上 https://www.rehabgo.online 跑） | `node tests/e2e/live-model.cjs https://www.rehabgo.online /tmp/shots` |
 
 | camera-demo.cjs | 后置摄像头（画面不镜像、提示出现）+ 演示模式（选视频文件走同一套计数，历史标“演示视频”） | `node tests/e2e/camera-demo.cjs http://127.0.0.1:8092 /tmp/shots tests/e2e/fakepose.js demo.mp4` |
+| voice-answer.cjs | 语音回答疼不疼（假的 SpeechRecognition）：没听懂会再听、说“不疼”自动选中并倒数进入下一个、识别连不上网时显示原因且按钮可用、说过 network 后本次不再自动听、很疼不自动往下走 | `node tests/e2e/voice-answer.cjs http://127.0.0.1:8092 /tmp/shots tests/e2e/fakepose.js` |
 | demo-end.cjs | 演示视频比动作先播完时，这一组自动结束 | `node tests/e2e/demo-end.cjs http://127.0.0.1:8092 tests/e2e/fakepose.js demo.mp4` |
 
 测试视频可以用 ffmpeg 生成：`ffmpeg -f lavfi -i testsrc=duration=14:size=480x640:rate=24 -pix_fmt yuv420p demo.mp4`（假姿态不看画面内容，只需要能播放）。
