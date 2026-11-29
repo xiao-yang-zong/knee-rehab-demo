@@ -20,6 +20,10 @@ import { weekSummary, summaryText, buildReport } from './summary.js';
 import { buildPlan, normalizeProfile, splitPart, partOf, jointOf } from './plan.js';
 import { demoSVG, pauseIfReducedMotion } from './demo.js';
 import { createBoneCheck } from './bones.js';
+import { fixAnkles } from './ankle-fix.js';
+import { listen, listenSupported, errorKind } from './listen.js';
+import { parseAlternatives } from './pain-speech.js';
+import { createLines } from './speech-lines.js';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -190,6 +194,7 @@ function route() {
 
   const { name, arg } = target;
   if (name !== 'session') endSession({ save: false });
+  if (name !== 'after') stopPainListening({ hide: true });
 
   const isSheet = name === 'check';
   // 确认页从底部弹出，盖在当前页面上（今天或计划页）；直接打开 #check 时盖在“今天”上
@@ -646,7 +651,8 @@ function renderPrep(id) {
 
   $('#prep-steps').innerHTML = `<li class="row prep-posture"><span class="num ghost">${icon('person')}</span><span class="row-text">${esc(ex.posture)}</span></li>`
     + ex.steps.map((s, k) => `<li class="row"><span class="num">${k + 1}</span><span class="row-text">${esc(s)}</span></li>`).join('');
-  $('#prep-camera').textContent = ex.camera;
+  voice.prefetch(Object.values(ex.prompts).filter((t) => t && !t.includes('{n}'))); // 先下载这个动作的口令录音
+  $('#prep-camera').textContent = app.copy.clothingTip ? `${ex.camera}${app.copy.clothingTip}` : ex.camera;
   $('#prep-caution').textContent = ex.caution || '';
   $('#prep-angle-note').textContent = app.copy.angleNote || '';
   const side = app.side || app.profile?.side || 'auto';
@@ -712,6 +718,8 @@ async function startSession(file = null) {
       smoother: createSmoother(),
       bones: createBoneCheck(),
       rejected: 0,       // 被判为“认错”而丢掉的帧数（椅子腿、跳点）
+      ankleFixed: 0,     // 踝点被修正（裤脚认成脚踝）的帧数，真人测试时看比例，见 ankle-fix.js
+      frames: 0,
       rejectSince: NaN,  // 连续被丢帧的开始时间
       mirror,
       source: isFile ? 'video' : 'camera',
@@ -815,7 +823,12 @@ function onFrame(session, frame, canvas) {
   let rejected = null; // 识别结果不合理（例如把椅子腿认成小腿）：这一帧不用
 
   if (frame.landmarks) {
+    // 先修正踝点（裤口被认成脚踝时沿小腿往上挪），画骨架、算角度都用修正后的点
+    const fx = fixAnkles(frame.landmarks);
+    frame = { ...frame, landmarks: fx.landmarks };
     leg = pickLeg(frame.landmarks, session.side, jointOf(ex));
+    session.frames += 1;
+    if (fx.fixed[leg.side]) session.ankleFixed += 1;
     lost = leg.visibility < app.safety.minVisibility;
     if (!lost && angleReady) {
       const raw = angleDeg(leg.hip, leg.knee, leg.ankle);
@@ -881,9 +894,9 @@ function onFrame(session, frame, canvas) {
       showPrompt(ex.prompts.hold_broken, 'broken', 0);
       break;
     case 'held': showPrompt(ex.prompts.held, 'held', 0); break;
-    case 'rep': showPrompt(ex.prompts.rep.replace('{n}', snap.reps), 'rep', 0); break;
+    case 'rep': showPrompt(app.lines.rep(snap.reps, ex.reps, ex.prompts.rep.replace('{n}', snap.reps)), 'rep', 0); break;
     case 'done':
-      showPrompt(ex.prompts.done, 'done', 0);
+      showPrompt(app.lines.done(ex.prompts.done), 'done', 0);
       finishSession();
       break;
     default: break;
@@ -943,6 +956,7 @@ function endSession({ save, stopped = false }) {
   app.session = null;
   if (s.tracker) s.tracker.close();
   stopVideo($('#video'));
+  if (s.frames) console.info(`[RehabGo] 踝点修正 ${s.ankleFixed} / ${s.frames} 帧`); // 真人测试时看比例
   if (!save) { voice.stopSpeaking(); return; }
 
   store.addRecord({
@@ -1011,6 +1025,123 @@ function renderAfter() {
 
   if (r.feeling) applyFeeling(r.feeling);
   else { $('#after-advice').hidden = true; $('#after-bar').hidden = true; }
+  if (!r.feeling) askPainByVoice(r);
+  else stopPainListening({ hide: true });
+}
+
+// ---------------- 语音回答“疼不疼” ----------------
+// 做完一组，人通常离手机两米远：先朗读问题，读完开始听，听到“不疼 / 有点疼 / 很疼”就自动选中，
+// 不疼、有点疼会在几秒后自动进入下一步；很疼只显示建议，不自动往下走。按钮始终都在，语音只是多一种回答方式。
+// 浏览器限制见 listen.js：不支持、没网、没权限时自动退回按钮，并说明原因。
+
+const LISTEN_TRIES = 3;    // 没听清最多再听几次
+const AUTO_NEXT_SEC = 4;   // 语音选了之后，几秒后自动进入下一步
+const listenState = { handle: null, gen: 0, tries: 0, blocked: false, autoTimer: null };
+
+function voiceAnswerUsable() {
+  return listenSupported() && store.isVoiceAnswerOn() && !listenState.blocked;
+}
+
+function setListenUI(state, text, { tapButton = false } = {}) {
+  const box = $('#after-listen');
+  box.hidden = state === 'hidden';
+  box.dataset.state = state;
+  if (text) $('#after-listen-text').textContent = text;
+  $('#after-listen-btn').hidden = !tapButton;
+}
+
+function stopPainListening({ hide = false } = {}) {
+  listenState.gen += 1;
+  listenState.handle?.stop();
+  listenState.handle = null;
+  clearAutoNext();
+  if (hide) setListenUI('hidden');
+}
+
+async function askPainByVoice(r) {
+  stopPainListening({ hide: true });
+  if (!voiceAnswerUsable()) return;
+  const gen = listenState.gen;
+  listenState.tries = 0;
+  setListenUI('wait', '读完问题后开始听…');
+  await voice.whenQuiet(); // 等“动作完成了”这句读完
+  if (gen !== listenState.gen) return;
+  voice.speak(app.lines.askPain(jointOf(r.ex)), { key: 'ask-pain', minGapMs: 0 });
+  await voice.whenQuiet(8000);
+  if (gen !== listenState.gen) return;
+  startPainListening({ fromTap: false });
+}
+
+function startPainListening({ fromTap }) {
+  const r = app.lastResult;
+  if (!r || r.stopped || r.feeling || app.screen !== 'after') return;
+  listenState.handle?.stop();
+  const gen = ++listenState.gen;
+  const labels = app.copy.painAfterOptions.map((o) => `“${o.label}”`).join('');
+  setListenUI('on', `正在听，请说${labels}`);
+  listenState.handle = listen({
+    onText(alts, isFinal) {
+      if (gen !== listenState.gen) return;
+      const level = parseAlternatives(alts);
+      if (level) {
+        stopPainListening();
+        const label = app.copy.painAfterOptions.find((o) => o.level === level)?.label || '';
+        setListenUI('done', `听到了：“${alts[0]}” → ${label}`);
+        onFeeling(level, { byVoice: true });
+      } else if (isFinal && alts[0]) {
+        setListenUI('on', `听到“${alts[0]}”，没听懂。请说${labels}`);
+      }
+    },
+    onEnd() {
+      if (gen !== listenState.gen) return;
+      listenState.tries += 1;
+      if (listenState.tries < LISTEN_TRIES && !app.lastResult?.feeling && app.screen === 'after') startPainListening({ fromTap });
+      else setListenUI('idle', '没听清，请点上面的选项', { tapButton: true });
+    },
+    onError(code) {
+      if (gen !== listenState.gen) return;
+      if (errorKind(code) !== 'fatal') return; // 例如没听到声音：浏览器随后会触发 onEnd，在那里再听
+      stopPainListening();
+      if (code === 'not-allowed' && !fromTap) {
+        // iPhone 等浏览器要求在点击里才能开始听，或者第一次要用户允许麦克风
+        setListenUI('idle', '需要你点一下才能开始听', { tapButton: true });
+        return;
+      }
+      listenState.blocked = true; // 这次打开页面不再自动尝试
+      const why = {
+        network: '语音识别连不上网络（国内用 Chrome 时常见），请点上面的选项',
+        'not-allowed': '没有麦克风权限，请点上面的选项',
+        'service-not-allowed': '这个浏览器不允许语音识别，请点上面的选项',
+        'audio-capture': '找不到麦克风，请点上面的选项',
+        'language-not-supported': '这个浏览器不支持中文语音识别，请点上面的选项',
+      }[code] || '语音识别暂时用不了，请点上面的选项';
+      setListenUI('idle', why);
+    },
+  });
+}
+
+function clearAutoNext() {
+  if (listenState.autoTimer) clearInterval(listenState.autoTimer);
+  listenState.autoTimer = null;
+}
+
+// 语音选了“不疼 / 有点疼”之后：建议读完，再倒数几秒自动点“下一个”。用户点任何按钮都会取消。
+async function autoNext() {
+  clearAutoNext();
+  const gen = listenState.gen;
+  await voice.whenQuiet(12000);
+  if (gen !== listenState.gen || app.screen !== 'after') return;
+  const btn = $('#after-next');
+  const base = btn.textContent;
+  let left = AUTO_NEXT_SEC;
+  btn.textContent = `${base}（${left} 秒后自动开始）`;
+  listenState.autoTimer = setInterval(() => {
+    left -= 1;
+    if (left > 0) { btn.textContent = `${base}（${left} 秒后自动开始）`; return; }
+    clearAutoNext();
+    btn.textContent = base;
+    if (app.screen === 'after') btn.click();
+  }, 1000);
 }
 
 function showAdvice(level, text) {
@@ -1020,9 +1151,10 @@ function showAdvice(level, text) {
   box.hidden = false;
 }
 
-function onFeeling(level) {
+function onFeeling(level, { byVoice = false } = {}) {
   const r = app.lastResult;
   if (!r || r.stopped) return;
+  if (!byVoice) stopPainListening({ hide: true }); // 点了按钮：不再听
   r.feeling = level;
   store.updateLastRecord({ painAfter: level });
   $$('#faces .face-btn').forEach((b) => {
@@ -1032,7 +1164,9 @@ function onFeeling(level) {
   });
   const opt = app.copy.painAfterOptions.find((o) => o.level === level);
   if (level === 'red') voice.speak(opt.advice, { force: true });
+  else if (byVoice) voice.speak(app.lines.confirm(level, opt.label, opt.advice), { force: true });
   applyFeeling(level);
+  if (byVoice && level !== 'red') autoNext();
 }
 
 function applyFeeling(level) {
@@ -1120,6 +1254,9 @@ function renderRecords() {
     $('#rec-profile').textContent = `${partLabel(p)} · ${stage?.label || ''}`;
   } else $('#rec-profile').textContent = '未填写';
   $('#doctor-switch').checked = store.isDoctorConfirmed();
+  $('#voice-answer-switch').checked = store.isVoiceAnswerOn();
+  $('#voice-answer-switch').disabled = !listenSupported();
+  $('#voice-answer-sub').textContent = listenSupported() ? '需要联网，由浏览器的语音识别服务转文字' : '这个浏览器不支持，只能点选项';
   $('#clear-status').textContent = '';
 
   if (!has) return;
@@ -1431,6 +1568,11 @@ function bindEvents() {
   $$('[data-action="report"]').forEach((b) => b.addEventListener('click', openReport));
   $('#report-copy').addEventListener('click', onCopyReport);
   $('#doctor-switch').addEventListener('change', (e) => store.setDoctorConfirmed(e.target.checked));
+  $('#voice-answer-switch').addEventListener('change', (e) => { store.setVoiceAnswerOn(e.target.checked); listenState.blocked = false; });
+  $('#after-listen-btn').addEventListener('click', () => { listenState.tries = 0; startPainListening({ fromTap: true }); });
+  $('#after-listen-off').addEventListener('click', () => { store.setVoiceAnswerOn(false); stopPainListening({ hide: true }); });
+  $('#after-next').addEventListener('click', clearAutoNext);
+  $('#after-stop').addEventListener('click', () => stopPainListening());
   $('#clear-btn').addEventListener('click', () => openLayer('clear-layer'));
   $('#clear-yes').addEventListener('click', onClearAll);
 
@@ -1473,6 +1615,10 @@ async function init() {
     app.exercises = [...ex.exercises].sort((a, b) => a.priority - b.priority);
     app.safety = safety;
     app.copy = copy;
+    // 播报文案的变体（config/voice.json）和预录音频清单：读不到不影响使用，退回 exercises.json 的原句和系统朗读
+    const voiceCfg = await loadJSON('config/voice.json').catch(() => ({}));
+    app.lines = createLines(voiceCfg);
+    voice.loadAudio('assets/audio/manifest.json');
     $('#stop-btn').textContent = copy.stopButton;
   } catch (err) {
     document.querySelector('#app').innerHTML =

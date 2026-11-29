@@ -1,0 +1,65 @@
+{
+  "note": "语音播报的文案和声音设置。v1.1（2026-11-29）新增：每类提示有 2–3 个说法，随机挑、不连着重复；做到一半、还剩 3 次、整组做完时多说一句鼓励；疼痛询问用关心的口吻。动作本身的口令（抬腿、保持、放下）仍在 exercises.json，不在这里改。文案改完要重新运行 scripts/build-audio.mjs 生成录音；没有录音的句子自动用手机自带的朗读。界面文案禁用词同样适用（治疗、治愈、康复效果、纠正、完全有效、绝对安全）。",
+  "tts": {
+    "provider": "kokoro",
+    "kokoro": {
+      "model": "Kokoro-82M v1.1-zh（sherpa-onnx 打包版 kokoro-multi-lang-v1_1）",
+      "license": "Apache-2.0，可商用",
+      "source": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_1.tar.bz2",
+      "sid": 10,
+      "sid_note": "3–57 是中文女声，58–102 是中文男声。换音色：改这里的 sid，重新运行 scripts/build-audio.mjs。",
+      "speed": {
+        "default": 0.92,
+        "cheer": 1.0
+      }
+    },
+    "minimax": {
+      "note": "备选：音色更丰富、可调情绪，但要注册账号、按字数付费。用法见 scripts/README.md，API key 只放环境变量，不要提交。想用某位成员自己的声音必须先拿到本人书面同意。",
+      "model": "speech-2.8-hd",
+      "voice_id": "female-chengshu",
+      "speed": 0.95,
+      "vol": 1,
+      "pitch": 0,
+      "emotion": {
+        "default": "calm",
+        "cheer": "happy"
+      }
+    },
+    "audio": {
+      "sample_rate": 24000,
+      "bitrate": "48k"
+    }
+  },
+  "lines": {
+    "rep": [
+      "很好，第 {n} 次",
+      "第 {n} 次，做得不错",
+      "漂亮，第 {n} 次"
+    ],
+    "half": [
+      "第 {n} 次，已经做了一半，节奏很稳",
+      "第 {n} 次，一半啦，保持这个速度"
+    ],
+    "lastFew": [
+      "第 {n} 次，还剩最后三次，稳住",
+      "第 {n} 次，再来三次就完成了"
+    ],
+    "done": [
+      "这一组完成了，辛苦啦",
+      "做完了，今天也很认真",
+      "这一组做完了，做得很好"
+    ],
+    "askPain": [
+      "辛苦了。{joint}现在感觉怎么样？可以直接告诉我：不疼、有点疼，还是很疼。",
+      "先歇一口气。{joint}还好吗？说不疼、有点疼，或者很疼就行。"
+    ],
+    "confirm": {
+      "green": [
+        "好的，不疼就好。{advice}"
+      ],
+      "yellow": [
+        "好的，记下了，有点疼。{advice}"
+      ]
+    }
+  }
+}
