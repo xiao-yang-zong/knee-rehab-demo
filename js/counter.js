@@ -108,6 +108,7 @@ export function createCounter(exercise) {
   let calSince = NaN;
   let calSum = 0;
   let calN = 0;
+  let lastAngle = NaN;  // 最近一帧（校准后）的角度；看不到腿时为 NaN，手动 +1 用它判断腿在不在起始位
 
   function snapshot(event, t) {
     let holdProgress = 0;
@@ -166,6 +167,7 @@ export function createCounter(exercise) {
     // 校准后如果站得更直了，修正量只往小里调（自我纠正，不会越调越松）
     if (cal && raw + offset > cal.refDeg) offset = Math.max(cal.refDeg - raw, 0);
     const angle = raw + offset;
+    lastAngle = angle;
 
     switch (state) {
       case 'WAIT_REST':
@@ -213,6 +215,7 @@ export function createCounter(exercise) {
   function lose(t) {
     if (done) return snapshot(null, t);
     prevAngle = NaN; // 看不到腿期间不算速度，回来后重新开始
+    lastAngle = NaN;
     speed = 0;
     lastT = t;
     calSince = NaN;
@@ -224,7 +227,22 @@ export function createCounter(exercise) {
     return snapshot(event, t);
   }
 
-  return { update, lose, zones, get reps() { return reps; }, get state() { return state; } };
+  // 手动 +1：识别没跟上、但患者确实做了这一次时，由患者或家属点按钮补记。
+  // 直接记一次。腿已经在起始位：直接等下一次，不再提示“准备”（免得打断“第 N 次”的语音）；
+  // 腿不在起始位或看不到：必须先回到起始姿势才开始数下一次（腿还停在目标位时点的 +1，不会被摄像头再数一次）。
+  // 记录里单独记手动补了几次，给康复师看时会标出来。
+  function manual(t) {
+    if (done) return snapshot(null, t);
+    reps += 1;
+    state = Number.isFinite(lastAngle) && inRange(lastAngle, zones.rest) ? 'READY' : 'WAIT_REST';
+    holdAcc = 0;
+    outSince = NaN;
+    let event = 'rep';
+    if (reps >= exercise.reps) { done = true; event = 'done'; }
+    return snapshot(event, t);
+  }
+
+  return { update, lose, manual, zones, get reps() { return reps; }, get state() { return state; } };
 }
 
 // 指数平滑，减少关键点抖动带来的角度跳变。alpha 越小越平滑，但反应越慢。

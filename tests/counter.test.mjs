@@ -335,3 +335,34 @@ test('v1.1 targetExtraDeg 写成字符串或负数时不出错、不反向变严
   assert.equal(effectiveZones({ ...base, counting: { targetExtraDeg: '8' } }).enter.min, 144);
   assert.equal(effectiveZones({ ...base, counting: { targetExtraDeg: -5 } }).enter.min, 152);
 });
+
+test('手动 +1：直接记一次，回到等下一次；够数就结束；结束后再点不加', () => {
+  const c = createCounter({ ...ex('seated_knee_extension'), reps: 2 });
+  let s = c.manual(1);
+  assert.equal(s.event, 'rep');
+  assert.equal(s.reps, 1);
+  assert.equal(s.state, 'WAIT_REST', '手动记一次后要先回到起始姿势，腿还在目标位时不会再被数一次');
+  s = c.manual(2);
+  assert.equal(s.event, 'done');
+  assert.ok(s.done);
+  assert.equal(c.manual(3).reps, 2);
+});
+
+test('手动 +1 时腿还停在目标位：摄像头不会再把这一次数一遍', () => {
+  const e = ex('seated_knee_extension');
+  const c = createCounter(e);
+  run(c, [[110, 1], [175, 2]]); // 抬起来，正在保持（还没保持够）
+  c.manual(3);
+  const { events } = run(c, [[175, 10]]);
+  assert.ok(!events.includes('rep'));
+  assert.equal(c.reps, 1);
+});
+
+test('手动 +1 时腿已经回到起始位：直接等下一次，不再发“准备”提示（不打断“第 N 次”）', () => {
+  const c = createCounter(ex('seated_knee_extension'));
+  run(c, [[110, 1]]);
+  c.manual(1);
+  const { events } = run(c, [[110, 1]]);
+  assert.deepEqual(events, []);
+  assert.equal(c.state, 'READY');
+});
