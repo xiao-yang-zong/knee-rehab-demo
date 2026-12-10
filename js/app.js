@@ -20,6 +20,7 @@ import { weekSummary, summaryText, buildReport } from './summary.js';
 import { buildPlan, normalizeProfile, splitPart, partOf, jointOf } from './plan.js';
 import { demoSVG, pauseIfReducedMotion } from './demo.js';
 import { createBoneCheck } from './bones.js';
+import * as testmode from './testmode.js'; // 准确率测试模式，网址加 ?test=1 才出现
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -736,6 +737,7 @@ async function startSession(file = null) {
     $('#session-loading').hidden = false;
     $('#loading-text').textContent = '正在加载姿态模型…';
     status.textContent = '';
+    testmode.begin(session); // 测试模式：接管计数器做记录（不开测试模式时什么都不做）
     go('#session');
 
     session.tracker = createPoseTracker(video, (frame) => onFrame(session, frame, canvas));
@@ -941,6 +943,7 @@ function endSession({ save, stopped = false }) {
   if (!s) return;
   s.finished = true;
   app.session = null;
+  testmode.end(s, { save, stopped });
   if (s.tracker) s.tracker.close();
   stopVideo($('#video'));
   if (!save) { voice.stopSpeaking(); return; }
@@ -1480,6 +1483,7 @@ async function init() {
     return;
   }
   bindEvents();
+  testmode.init({ exercises: app.exercises });
   route();
 }
 
