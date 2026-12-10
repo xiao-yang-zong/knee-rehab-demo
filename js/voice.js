@@ -1,8 +1,21 @@
-// 语音提示：用浏览器自带的朗读功能（中文）。
-// iPhone 要求第一次朗读必须发生在用户点击里，所以“开始训练”按钮会先调用 unlock()。
+// 语音提示：优先播放预录好的音频（assets/voice/），没有对应音频或播放失败时，才用浏览器自带的朗读功能。
+//
+// 为什么改成预录音频（v1.2，医院试用反馈“所有设备都没有声音”）：
+// - 浏览器朗读在很多安卓手机（尤其国产系统、微信里）根本没有中文语音，调用了也不出声；
+// - iPhone 打开静音开关后，浏览器朗读不出声，但普通音频照常播放。
+// 音频由 scripts/build-voice.mjs 按配置里的提示语生成；文件名是提示语的哈希（见 voice-texts.js）。
+//
+// iPhone 要求第一次出声必须发生在用户点击里，所以“开始”按钮会先调用 unlock()。
+
+import { voiceKey } from './voice-texts.js';
+
+const VOICE_DIR = 'assets/voice/';
 
 let zhVoice = null;
 let lastSpoken = {};
+let clips = null;   // 有预录音频的句子：Set(哈希)。还没加载完时为 null，先用朗读兜底
+let audio = null;   // 整个页面共用一个 <audio>：iPhone 上同一个元素在点击里播过一次，之后才能自动播放
+let importantUntil = 0; // 重要的话（停止、就医建议）播完之前，普通提示不打断它
 
 function pickVoice() {
   const voices = window.speechSynthesis?.getVoices?.() || [];
@@ -14,38 +27,100 @@ if (typeof window !== 'undefined' && window.speechSynthesis) {
   window.speechSynthesis.onvoiceschanged = pickVoice;
 }
 
-export function voiceSupported() {
+function ttsSupported() {
   return typeof window !== 'undefined' && 'speechSynthesis' in window;
 }
 
-export function unlock(text = '开始训练') {
-  speak(text, { force: true });
-  importantUntil = 0; // 解锁用的这一句不算“重要的话”，后面的提示可以正常打断它
+export function voiceSupported() {
+  return typeof window !== 'undefined' && (typeof Audio === 'function' || ttsSupported());
 }
 
-let importantUntil = 0; // 重要的话（停止、就医建议）播完之前，普通提示不打断它
+// 读入预录音频清单（assets/voice/index.json：{ 哈希: 句子 }）。失败也没关系，全部用朗读兜底。
+export async function loadClips() {
+  try {
+    const res = await fetch(`${VOICE_DIR}index.json`);
+    if (!res.ok) throw new Error(String(res.status));
+    clips = new Set(Object.keys(await res.json()));
+  } catch (_) {
+    clips = new Set();
+  }
+  return clips.size;
+}
 
-// key 相同的提示在 minGapMs 内不重复播报，避免刷屏。
-// force: 重要的话（停止、很疼的建议），总是立刻打断前一句；
-// 普通提示：只打断普通提示，不打断正在播的重要的话（修复 D16：以前每句都无条件打断上一句）。
-export function speak(text, { key = text, minGapMs = 2500, force = false } = {}) {
-  if (!text || !voiceSupported()) return;
-  const now = Date.now();
-  if (!force && now < importantUntil && window.speechSynthesis.speaking) return;
-  if (!force && lastSpoken[key] && now - lastSpoken[key] < minGapMs) return;
-  lastSpoken[key] = now;
+function getAudio() {
+  if (!audio && typeof Audio === 'function') {
+    audio = new Audio();
+    audio.preload = 'auto';
+    audio.setAttribute('playsinline', '');
+  }
+  return audio;
+}
+
+// 提前下载一个动作要用到的音频，训练时不用等网络。只是让浏览器缓存，不播放。
+export function preload(texts) {
+  if (!clips) return;
+  texts.filter(Boolean).forEach((t) => {
+    const k = voiceKey(t);
+    if (clips.has(k)) fetch(`${VOICE_DIR}${k}.m4a`).catch(() => {});
+  });
+}
+
+function ttsSpeak(text, force) {
+  if (!ttsSupported()) return;
   const u = new SpeechSynthesisUtterance(text);
   u.lang = 'zh-CN';
   if (zhVoice) u.voice = zhVoice;
   u.rate = 1.0;
-  // 按每秒约 4 个字估算播完的时间；onend 不可靠（部分浏览器不触发），所以用估算兜底
-  importantUntil = force ? now + 1000 + text.length * 250 : importantUntil;
   if (force) u.onend = () => { importantUntil = 0; };
   window.speechSynthesis.cancel();
   window.speechSynthesis.speak(u);
 }
 
+function busy() {
+  return (audio && !audio.paused && !audio.ended) || (ttsSupported() && window.speechSynthesis.speaking);
+}
+
+function play(text, force) {
+  const k = voiceKey(text);
+  const a = getAudio();
+  if (!a || !clips?.has(k)) { ttsSpeak(text, force); return; }
+  if (ttsSupported()) window.speechSynthesis.cancel();
+  a.pause();
+  a.onended = force ? () => { importantUntil = 0; } : null;
+  a.onerror = () => ttsSpeak(text, force);
+  a.src = `${VOICE_DIR}${k}.m4a`;
+  const p = a.play();
+  if (p?.catch) p.catch((err) => { if (err?.name !== 'AbortError') ttsSpeak(text, force); });
+}
+
+// 在点击事件里调用：让 iPhone 允许之后自动出声。会把 text 这句话播出来。
+export function unlock(text = '开始训练') {
+  speak(text, { force: true });
+  importantUntil = 0; // 解锁用的这一句不算“重要的话”，后面的提示可以正常打断它
+}
+
+// key 相同的提示在 minGapMs 内不重复播报，避免刷屏。
+// force: 重要的话（停止、很疼的建议），总是立刻打断前一句；
+// 普通提示：只打断普通提示，不打断正在播的重要的话。
+export function speak(text, { key = text, minGapMs = 2500, force = false } = {}) {
+  if (!text || !voiceSupported()) return;
+  const now = Date.now();
+  if (!force && now < importantUntil && busy()) return;
+  if (!force && lastSpoken[key] && now - lastSpoken[key] < minGapMs) return;
+  lastSpoken[key] = now;
+  // 按每秒约 4 个字估算播完的时间；ended / onend 不可靠（部分浏览器不触发），所以用估算兜底
+  if (force) importantUntil = now + 1000 + text.length * 250;
+  play(text, force);
+}
+
 export function stopSpeaking() {
   importantUntil = 0;
-  if (voiceSupported()) window.speechSynthesis.cancel();
+  if (audio) audio.pause();
+  if (ttsSupported()) window.speechSynthesis.cancel();
+}
+
+// 现在用的是哪种声音，给“试听声音”按钮显示：clip = 预录音频，tts = 浏览器朗读，none = 都不行
+export function voiceMode(text) {
+  if (clips?.has(voiceKey(text)) && typeof Audio === 'function') return 'clip';
+  return ttsSupported() ? 'tts' : 'none';
 }

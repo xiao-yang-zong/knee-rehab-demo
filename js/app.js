@@ -11,7 +11,10 @@
 
 import { angleDeg } from './angle.js';
 import { createCounter, createSmoother } from './counter.js';
-import { startCamera, stopCamera, startVideoFile, stopVideo, createPoseTracker, pickLeg, prefetchModel } from './pose.js';
+import { startCamera, stopCamera, startVideoFile, stopVideo, createPoseTracker, pickLeg, VENDOR } from './pose.js';
+import { prepareModel, onModelProgress, progressText } from './modelcache.js';
+import { openInBrowserTip } from './env.js';
+import { createGuide } from './guide.js';
 import { drawFrame } from './draw.js';
 import * as voice from './voice.js';
 import * as store from './storage.js';
@@ -23,7 +26,7 @@ import { createBoneCheck } from './bones.js';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
-const MODEL_TIMEOUT_MS = 25000;
+const MODEL_TIMEOUT_MS = 25000; // 模型文件准备好之后，启动识别最多等多久（下载时间不算在内，下载卡住另有判断）
 const CAMERA_TIMEOUT_MS = 10000;
 const LOW_FPS = 10;           // 每秒处理不到 10 帧时，计数和角度可能不准
 const LOW_FPS_GRACE_SEC = 5;  // 模型刚启动时帧率不稳，前 5 秒不提示
@@ -622,7 +625,11 @@ function renderPrep(id) {
   const ex = findPlanExercise(id);
   if (!ex) { go(items[0] ? `#prep/${items[0].id}` : '#today', { replace: true }); return; }
   app.prepId = ex.id;
-  prefetchModel(); // 用户看说明时后台下载模型，点“开始”少等十几秒
+  warmUpModel(); // 用户看说明时后台下载模型并存到本机，点“开始”少等十几秒
+  voice.preload(exerciseTexts(ex));
+  // 有“蹲太深”这类安全提醒的动作（扶椅微蹲）不提供跟练：不开摄像头就没法提醒，安全侧不放宽
+  $('#guide-btn').hidden = !guideAllowed(ex);
+  $('#sound-note').hidden = true;
   $('#prep-count').textContent = positionText(ex.id);
   $$('[data-screen="prep"] [data-back] span').forEach((sp) => { sp.textContent = app.course ? '课程' : '今天'; });
   // 透明分级：告诉用户系统能判断什么、不能判断什么
@@ -662,6 +669,49 @@ function renderPrep(id) {
   $('#status').textContent = app.prepError;
   $('#status').classList.toggle('error', !!app.prepError);
   app.prepError = '';
+}
+
+// ---------------- 模型下载、声音、跟练的小工具 ----------------
+
+let prepProgressOff = null;
+
+// 后台准备模型，同时在“动作准备”页底部显示进度（失败不报错，点“开始”时会再试）
+function warmUpModel() {
+  const L = app.copy.loadingModel;
+  const note = $('#prep-model');
+  prepProgressOff?.();
+  prepProgressOff = onModelProgress((st) => {
+    if (st.done) note.textContent = L.prepReady;
+    else if (st.error) note.textContent = L.prepFailed;
+    else note.textContent = progressText(L.prepLoading, st.loaded, st.total);
+    note.hidden = st.done && st.fromCache; // 本来就在本机，不用打扰用户
+  });
+  prepareModel({ base: VENDOR }).catch(() => {});
+}
+
+// 一个动作训练时可能说的话（提前下载音频用）
+function exerciseTexts(ex) {
+  const p = ex.prompts || {};
+  const reps = Array.from({ length: ex.reps }, (_, i) => p.rep?.replace('{n}', i + 1));
+  const g = app.copy.guide;
+  const guideReps = Array.from({ length: ex.reps }, (_, i) => g.rep.replace('{n}', i + 1));
+  return [...Object.values(p).filter((t) => !t.includes('{n}')), ...reps, ...guideReps, g.start, g.done,
+    app.copy.lostMessage, app.copy.lostMessageAnkle, app.copy.lostDuringHold, app.copy.interference, app.copy.stopMessage];
+}
+
+function guideAllowed(ex) {
+  return !ex.warn;
+}
+
+function onSoundTest() {
+  const text = app.copy.soundTest;
+  voice.unlock(text); // 在点击里播放，iPhone 才允许出声
+  const mode = voice.voiceMode(text);
+  const note = $('#sound-note');
+  note.textContent = mode === 'none'
+    ? '这个浏览器不能播放声音。请换手机自带的浏览器（iPhone 用 Safari）打开。'
+    : `${mode === 'clip' ? '正在播放提示音' : '正在用手机自带的朗读功能'}。听不到的话：把音量调大，关掉静音模式，断开蓝牙耳机后再试。`;
+  note.hidden = false;
 }
 
 function renderSegmented(box, options, value, onChange) {
@@ -711,6 +761,7 @@ async function startSession(file = null) {
       counter: createCounter(ex),
       smoother: createSmoother(),
       bones: createBoneCheck(),
+      manual: 0,         // 手动 +1 补记的次数
       rejected: 0,       // 被判为“认错”而丢掉的帧数（椅子腿、跳点）
       rejectSince: NaN,  // 连续被丢帧的开始时间
       mirror,
@@ -733,12 +784,24 @@ async function startSession(file = null) {
     setHold(0);
     $('#prompt').textContent = '准备中…';
     $('#perf-note').hidden = true;
+    setSessionMode('camera');
     $('#session-loading').hidden = false;
-    $('#loading-text').textContent = '正在加载姿态模型…';
+    $('#loading-text').textContent = app.copy.loadingModel.cached;
     status.textContent = '';
     go('#session');
 
-    session.tracker = createPoseTracker(video, (frame) => onFrame(session, frame, canvas));
+    // 先准备模型文件（本机有就直接用，没有就下载并显示进度），再启动识别
+    const L = app.copy.loadingModel;
+    const off = onModelProgress((st) => {
+      if (app.session !== session) return;
+      $('#loading-text').textContent = st.done || st.fromCache ? L.cached : progressText(L.download, st.loaded, st.total);
+    });
+    let fileUrls;
+    try { fileUrls = await prepareModel({ base: VENDOR }); } finally { off(); }
+    if (app.session !== session) return; // 下载期间用户已经退出
+    $('#loading-text').textContent = L.cached;
+
+    session.tracker = createPoseTracker(video, (frame) => onFrame(session, frame, canvas), fileUrls);
     session.tracker.start();
 
     const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('姿态模型加载超时。请确认是通过 http 或 https 链接打开的（不是直接双击文件），或者换一台性能更好的手机再试。')), MODEL_TIMEOUT_MS));
@@ -780,7 +843,15 @@ async function openCameraWithTimeout(video, facing) {
 }
 
 function cameraErrorText(err) {
+  const tip = openInBrowserTip(navigator.userAgent);
+  const text = baseErrorText(err);
+  return tip && err.name !== 'ModelStall' ? `${text} ${tip}` : text;
+}
+
+function baseErrorText(err) {
   switch (err.name) {
+    case 'ModelStall':
+      return app.copy.loadingModel.stall;
     case 'NotAllowedError':
     case 'SecurityError':
       return '没有拿到摄像头权限。请点浏览器地址栏旁边的图标，允许使用摄像头，然后点“重试”。';
@@ -861,13 +932,7 @@ function onFrame(session, frame, canvas) {
   $('#hud-angle').textContent = Number.isFinite(angle) ? `${Math.round(angle)}°` : '--';
   session.range.push(angle);
   const snap = session.counter.update(angle, t);
-  if ($('#hud-reps').textContent !== String(snap.reps)) {
-    $('#hud-reps').textContent = snap.reps;
-    const num = $('.count-num');
-    num.classList.remove('bump');
-    void num.offsetWidth; // 重新触发动画
-    num.classList.add('bump');
-  }
+  showReps(snap.reps);
   setHold(snap.holdProgress);
 
   if (snap.warn && ex.prompts.warn) showPrompt(ex.prompts.warn, 'warn', 3000);
@@ -890,6 +955,92 @@ function onFrame(session, frame, canvas) {
   }
 }
 
+function showReps(n) {
+  if ($('#hud-reps').textContent === String(n)) return;
+  $('#hud-reps').textContent = n;
+  const num = $('.count-num');
+  num.classList.remove('bump');
+  void num.offsetWidth; // 重新触发动画
+  num.classList.add('bump');
+}
+
+// 手动 +1：识别没跟上，但患者确实做了这一次
+function onPlusOne() {
+  const s = app.session;
+  if (!s || s.finished || s.guide) return;
+  const t = (performance.now() - s.t0) / 1000;
+  const snap = s.counter.manual(t);
+  if (!snap.event) return;
+  s.manual += 1;
+  showReps(snap.reps);
+  setHold(0);
+  if (snap.event === 'done') {
+    showPrompt(s.ex.prompts.done, 'done', 0);
+    finishSession();
+  } else {
+    showPrompt(s.ex.prompts.rep.replace('{n}', snap.reps), 'rep', 0);
+  }
+}
+
+// 训练页两种样子：camera 摄像头计数（默认）/ guided 跟练（不开摄像头，显示示意动画）
+function setSessionMode(mode) {
+  const guided = mode === 'guided';
+  $('[data-screen="session"]').classList.toggle('guided', guided);
+  $('#video').hidden = guided;
+  $('#overlay').hidden = guided;
+  $('#guide-stage').hidden = !guided;
+  if (!guided) $('#guide-stage').innerHTML = '';
+}
+
+// 跟练：不用摄像头，按固定节奏用语音带着做（js/guide.js）。在点击里调用。
+function startGuided() {
+  const ex = findPlanExercise(app.prepId);
+  if (!ex || !guideAllowed(ex)) return;
+  const g = app.copy.guide;
+  voice.unlock(g.start); // 必须在点击事件里，iPhone 才会出声
+  const guide = createGuide(ex);
+  const session = {
+    ex,
+    guide,
+    counter: { get reps() { return guide.reps; } },
+    side: null,
+    manual: 0,
+    broken: 0,
+    range: createAngleRange(),
+    source: 'guided',
+    t0: performance.now(),
+    timer: null,
+    finished: false,
+  };
+  app.session = session;
+  app.lastResult = null;
+
+  $('#hud-name').textContent = ex.name;
+  $('#hud-sub').textContent = `跟练 · ${positionText(ex.id)}`;
+  $('#hud-target').textContent = ex.reps;
+  $('#hud-reps').textContent = '0';
+  setHold(0);
+  $('#prompt').textContent = g.start;
+  $('#perf-note').textContent = g.hint;
+  $('#perf-note').hidden = false;
+  $('#session-loading').hidden = true;
+  setSessionMode('guided');
+  $('#guide-stage').innerHTML = demoSVG(ex.id, `${ex.name}示意`) + '<p class="demo-cap">示意动画，跟着语音的节奏做</p>';
+  pauseIfReducedMotion($('#guide-stage'));
+  go('#session');
+
+  const PROMPT = { ready: 'ready', enter_target: 'enter_target', held: 'held' };
+  session.timer = setInterval(() => {
+    if (app.session !== session || session.finished) return;
+    const snap = guide.update((performance.now() - session.t0) / 1000);
+    setHold(snap.holdProgress);
+    if (!snap.event) return;
+    if (PROMPT[snap.event]) showPrompt(ex.prompts[PROMPT[snap.event]], snap.event, 0);
+    else if (snap.event === 'rep') { showReps(snap.reps); showPrompt(g.rep.replace('{n}', snap.reps), 'rep', 0); }
+    else if (snap.event === 'done') { showReps(snap.reps); showPrompt(g.done, 'done', 0); finishSession(); }
+  }, 100);
+}
+
 // 帧率门控：手机太卡时提示一句（只显示文字，不打断语音），恢复后自动隐藏
 function checkFrameRate(session, t) {
   if (t < LOW_FPS_GRACE_SEC || !session.tracker) return;
@@ -908,9 +1059,12 @@ function showPrompt(text, key, minGapMs) {
 
 // 只有要求“保持几秒”的动作才有达标比例；不要求保持的动作（扶椅微蹲）返回 null，不显示
 function hitRateOf(s) {
-  if (!(s.ex.holdSec > 0)) return null;
-  const attempts = s.counter.reps + s.broken;
-  return attempts ? s.counter.reps / attempts : 0;
+  if (s.guide || !(s.ex.holdSec > 0)) return null; // 跟练没有经过摄像头确认，不算达标比例
+  // 只算摄像头确认的那几次：手动 +1 补记的不知道有没有保持够，不计入
+  const seen = s.counter.reps - (s.manual || 0);
+  const attempts = seen + s.broken;
+  if (!attempts) return s.manual ? null : 0;
+  return seen / attempts;
 }
 
 function sessionBest(s) {
@@ -920,7 +1074,7 @@ function sessionBest(s) {
 function finishSession() {
   const s = app.session;
   if (!s || s.finished) return;
-  app.lastResult = { ex: s.ex, reps: s.counter.reps, target: s.ex.reps, best: sessionBest(s), rate: hitRateOf(s), stopped: false, feeling: null };
+  app.lastResult = { ex: s.ex, reps: s.counter.reps, target: s.ex.reps, best: sessionBest(s), rate: hitRateOf(s), stopped: false, feeling: null, guided: !!s.guide, manual: s.manual };
   endSession({ save: true, stopped: false });
   go('#after', { replace: true });
 }
@@ -942,6 +1096,7 @@ function endSession({ save, stopped = false }) {
   s.finished = true;
   app.session = null;
   if (s.tracker) s.tracker.close();
+  if (s.timer) clearInterval(s.timer);
   stopVideo($('#video'));
   if (!save) { voice.stopSpeaking(); return; }
 
@@ -956,6 +1111,8 @@ function endSession({ save, stopped = false }) {
     best: sessionBest(s),
     stopped,
     demo: s.source === 'video' || undefined, // 演示视频产生的记录，历史里标出来
+    guided: s.source === 'guided' || undefined, // 跟练：次数按语音节奏记，没有经过摄像头确认
+    manual: s.manual || undefined,              // 手动 +1 补记的次数
   });
 }
 
@@ -996,7 +1153,8 @@ function renderAfter() {
 
   $('#after-ask-text').textContent = `${jointWord(jointOf(r.ex))}现在感觉怎么样？`;
   $('#after-title').textContent = r.reps >= r.target ? '做完了' : '这一组结束了';
-  const parts = [`${r.ex.name} ${r.reps} / ${r.target} 次`];
+  const parts = [`${r.guided ? '跟练 · ' : ''}${r.ex.name} ${r.reps} / ${r.target} 次`];
+  if (r.manual) parts.push(`其中手动补记 ${r.manual} 次`);
   if (r.rate !== null && r.reps) parts.push(`保持达标 ${Math.round(r.rate * 100)}%`);
   if (r.best !== null) parts.push(`${r.ex.progress.label} ${r.best}°`);
   $('#after-summary').textContent = parts.join(' · ');
@@ -1153,6 +1311,8 @@ function renderHistory(records, all) {
     if (Number.isFinite(r.painBefore)) meta.push(`训练前疼痛 ${r.painBefore}`);
     const opt = app.copy.painAfterOptions.find((o) => o.level === r.painAfter);
     const badge = (r.demo ? '<span class="badge gray">演示视频</span>' : '')
+      + (r.guided ? '<span class="badge gray">跟练</span>' : '')
+      + (r.manual ? `<span class="badge gray">手动 +${r.manual}</span>` : '')
       + (r.stopped ? '<span class="badge red">因不适停止</span>'
         : opt ? `<span class="badge ${opt.level}">${esc(opt.label)}</span>` : '');
     return `<div class="row history-row">
@@ -1416,6 +1576,9 @@ function bindEvents() {
   $('#seek-care-back').addEventListener('click', () => { $('#check-stop').hidden = true; $('#check-form-wrap').hidden = false; });
 
   $('#start-btn').addEventListener('click', () => startSession());
+  $('#guide-btn').addEventListener('click', startGuided);
+  $('#sound-test').addEventListener('click', onSoundTest);
+  $('#plus-btn').addEventListener('click', onPlusOne);
   // 演示模式：先在点击里解锁语音（iPhone 要求），再选视频文件
   $('#demo-btn').addEventListener('click', () => {
     const ex = findPlanExercise(app.prepId);
@@ -1474,6 +1637,12 @@ async function init() {
     app.safety = safety;
     app.copy = copy;
     $('#stop-btn').textContent = copy.stopButton;
+    $('#guide-btn').textContent = copy.guide.button;
+    $('#plus-note').textContent = copy.manualRep.note;
+    // 在微信、QQ 等 App 里打开时，提示换到手机自带的浏览器（摄像头和声音在这些 App 里经常用不了）
+    const tip = openInBrowserTip(navigator.userAgent);
+    $$('.inapp-tip').forEach((el) => { el.querySelector('p').textContent = tip; el.hidden = !tip; });
+    voice.loadClips();
   } catch (err) {
     document.querySelector('#app').innerHTML =
       `<div class="content"><div class="notice red"><p>配置读取失败：${esc(err.message)}。请通过本地服务器或 HTTPS 链接打开，不要直接双击 index.html。</p></div></div>`;

@@ -600,3 +600,23 @@ html[data-nav="fade"]::view-transition-new(root) { animation: .22s ease both vt-
 .th-actions { display: flex; gap: 8px; }
 .btn.small { min-height: 40px; font-size: 15px; padding: 0 14px; width: auto; flex: 1; }
 .btn.small.plain { background: var(--fill); color: var(--tint); }
+
+/* ---------- v1.2 系统适配：微信提示、模型下载进度、试听、手动 +1、跟练 ---------- */
+.notice.orange { background: var(--orange-soft); }
+.notice.orange svg { color: var(--orange); }
+.btn.small.fit { flex: none; }
+.model-note { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
+[data-screen="prep"] .content { padding-bottom: calc(230px + var(--safe-b)); } /* 底部多了“跟练”按钮和下载进度，正文留出位置 */
+.hud-actions { width: 100%; display: grid; grid-template-columns: 96px 1fr; gap: 10px; }
+.hud-actions .stop { width: 100%; }
+.plus-btn {
+  min-height: 56px; font-size: 24px; font-weight: 800; color: #fff;
+  background: rgba(30, 30, 30, 0.5); border: 1px solid rgba(255, 255, 255, 0.3);
+  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+}
+.plus-note { margin: -4px 0 0; font-size: 12px; opacity: .75; text-align: center; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6); }
+.session.guided .hud-actions { grid-template-columns: 1fr; }
+.session.guided .plus-btn, .session.guided .plus-note, .session.guided #hud-angle-pill { display: none; }
+.guide-stage { position: absolute; inset: 0; display: grid; place-items: center; padding: calc(var(--safe-t) + 260px) 24px calc(var(--safe-b) + 210px); background: #10151c; }
+.guide-stage svg { width: 100%; max-width: 420px; max-height: 100%; }
+.guide-stage .demo-cap { color: rgba(255, 255, 255, 0.7); font-size: 14px; text-align: center; margin: 8px 0 0; }

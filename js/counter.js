@@ -224,7 +224,20 @@ export function createCounter(exercise) {
     return snapshot(event, t);
   }
 
-  return { update, lose, zones, get reps() { return reps; }, get state() { return state; } };
+  // 手动 +1：识别没跟上、但患者确实做了这一次时，由患者或家属点按钮补记。
+  // 直接记一次，回到“等下一次”；记录里单独记手动补了几次，给康复师看时会标出来。
+  function manual(t) {
+    if (done) return snapshot(null, t);
+    reps += 1;
+    state = 'READY';
+    holdAcc = 0;
+    outSince = NaN;
+    let event = 'rep';
+    if (reps >= exercise.reps) { done = true; event = 'done'; }
+    return snapshot(event, t);
+  }
+
+  return { update, lose, manual, zones, get reps() { return reps; }, get state() { return state; } };
 }
 
 // 指数平滑，减少关键点抖动带来的角度跳变。alpha 越小越平滑，但反应越慢。

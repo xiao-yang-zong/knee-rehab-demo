@@ -63,3 +63,10 @@ test('摘要里写出用户自填的阶段和承重情况，并标明是自填',
   const text = buildReport([rec(27)], config.exercises, today, { stageLabel: '2–6 周', standLabel: '允许' });
   assert.match(text, /用户自填：距离手术或受伤 2–6 周；医生是否允许站立承重：允许/);
 });
+
+test('跟练和手动补记的次数单独标出来，没有就不写', () => {
+  const plain = buildReport([rec(27)], config.exercises, today);
+  assert.doesNotMatch(plain, /没有经过摄像头确认/);
+  const r = buildReport([rec(27, { guided: true }), rec(28, { manual: 3 }), rec(28, { manual: 1 })], config.exercises, today);
+  assert.match(r, /没有经过摄像头确认的：跟练（没开摄像头，按语音节奏记次数）1 组；训练中手动补记 4 次/);
+});

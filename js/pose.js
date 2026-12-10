@@ -1,7 +1,7 @@
 // 摄像头 + MediaPipe Pose（旧版 solution，模型和 wasm 全部自托管在 vendor/，不依赖国外 CDN）
 // 输出：每帧的关键点（像素坐标）和选中那条腿的髋、膝、踝。
 
-const VENDOR = 'vendor/mediapipe/pose/';
+export const VENDOR = 'vendor/mediapipe/pose/';
 
 // BlazePose 关键点编号
 export const LM = {
@@ -33,26 +33,6 @@ export function pickLeg(landmarks, side = 'auto', joint = 'knee') {
   if (side === 'auto') chosen = vis(sets.left) >= vis(sets.right) ? 'left' : 'right';
   const [h, k, a] = sets[chosen].map((i) => landmarks[i] || { x: NaN, y: NaN, visibility: 0 });
   return { side: chosen, hip: h, knee: k, ankle: a, visibility: Math.min(h.visibility ?? 0, k.visibility ?? 0, a.visibility ?? 0) };
-}
-
-// 提前下载模型文件：进入“动作准备”页时调用，用户看说明的同时在后台下载约 12 MB，
-// 点“开始”时直接用浏览器缓存，少等十几秒。每次打开页面只下载一次；下载失败不影响正常加载。
-const MODEL_FILES = [
-  'pose_solution_packed_assets_loader.js',
-  'pose_solution_simd_wasm_bin.js',
-  'pose_solution_simd_wasm_bin.wasm',
-  'pose_solution_packed_assets.data',
-  'pose_landmark_full.tflite',
-  'pose_web.binarypb',
-];
-let prefetching = null;
-
-export function prefetchModel() {
-  if (!prefetching) {
-    prefetching = Promise.all(MODEL_FILES.map((f) =>
-      fetch(VENDOR + f).then((r) => r.arrayBuffer()).catch(() => null)));
-  }
-  return prefetching;
 }
 
 // facing: 'user' 前置（默认，画面镜像显示）| 'environment' 后置。用 ideal，只有一个摄像头的设备（电脑）会自动用那一个。
@@ -105,11 +85,12 @@ export function stopCamera(video) {
 }
 
 // onFrame({ landmarks, width, height }) —— landmarks 已换算为像素坐标；没检测到人时 landmarks 为 null
-export function createPoseTracker(video, onFrame) {
+// fileUrls：modelcache.js 准备好的 Map(文件名 → blob: 地址)，模型文件从本机缓存读；没有的文件按原地址走网络
+export function createPoseTracker(video, onFrame, fileUrls = null) {
   if (typeof window.Pose !== 'function') {
     throw new Error('姿态模型脚本没有加载，请检查 vendor/mediapipe/pose/pose.js 是否存在。');
   }
-  const pose = new window.Pose({ locateFile: (file) => VENDOR + file });
+  const pose = new window.Pose({ locateFile: (file) => fileUrls?.get(file) || VENDOR + file });
   pose.setOptions({
     // 1 = full 模型（6.4 MB）。v0.9 起从 lite 升级：真人测试时坐姿下肢、椅子腿附近识别不准，
     // Google 官方数据 full 比 lite 准，速度约为 lite 的 70%（Pixel 5 网页端每秒 32 → 22 帧），仍够用。

@@ -335,3 +335,15 @@ test('v1.1 targetExtraDeg 写成字符串或负数时不出错、不反向变严
   assert.equal(effectiveZones({ ...base, counting: { targetExtraDeg: '8' } }).enter.min, 144);
   assert.equal(effectiveZones({ ...base, counting: { targetExtraDeg: -5 } }).enter.min, 152);
 });
+
+test('手动 +1：直接记一次，回到等下一次；够数就结束；结束后再点不加', () => {
+  const c = createCounter({ ...ex('seated_knee_extension'), reps: 2 });
+  let s = c.manual(1);
+  assert.equal(s.event, 'rep');
+  assert.equal(s.reps, 1);
+  assert.equal(s.state, 'READY');
+  s = c.manual(2);
+  assert.equal(s.event, 'done');
+  assert.ok(s.done);
+  assert.equal(c.manual(3).reps, 2);
+});

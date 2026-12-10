@@ -62,6 +62,9 @@ export function weekSummary(records, today = new Date()) {
     painBefore: list.map((r) => r.painBefore).filter(Number.isFinite),
     completion: completionRate(list),
     records: list.length,
+    // 没有经过摄像头确认的次数，给康复师看时单独标出来：跟练模式的组数、训练中手动 +1 补记的次数
+    guidedSets: list.filter((r) => r.guided).length,
+    manualReps: list.reduce((s, r) => s + (Number.isFinite(r.manual) ? Math.max(r.manual, 0) : 0), 0),
   };
 }
 
@@ -102,6 +105,12 @@ export function buildReport(records, exercises, today = new Date(), profile = nu
     lines.push('这段时间没有训练记录。');
   } else {
     lines.push(`· 训练天数：${ws.trainedDays} 天；完成 ${ws.sets} 组，共 ${ws.reps} 次动作`);
+    if (ws.guidedSets || ws.manualReps) {
+      const bits = [];
+      if (ws.guidedSets) bits.push(`跟练（没开摄像头，按语音节奏记次数）${ws.guidedSets} 组`);
+      if (ws.manualReps) bits.push(`训练中手动补记 ${ws.manualReps} 次`);
+      lines.push(`· 其中没有经过摄像头确认的：${bits.join('；')}`);
+    }
     if (ws.completion !== null) lines.push(`· 完成度：平均每组完成计划次数的 ${Math.round(ws.completion * 100)}%（含因不适停止的组）`);
     (exercises || []).forEach((ex) => {
       const s = summarize(validRecords(records), ex);

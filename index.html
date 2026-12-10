@@ -47,6 +47,8 @@
         <h1 class="welcome-title">欢迎使用 RehabGo</h1>
         <p class="welcome-sub">把手机放在身体侧面，跟着语音做膝关节、踝关节训练。它帮你数次数、量角度，把每一次变化记下来。</p>
 
+        <div class="notice orange inapp-tip" role="note" hidden><svg><use href="#i-warn"/></svg><p></p></div>
+
         <ul class="features">
           <li><span class="f-icon"><svg><use href="#i-phone"/></svg></span><div><strong>只要一部手机</strong><span>不用穿戴设备，不用注册账号</span></div></li>
           <li><span class="f-icon"><svg><use href="#i-lock"/></svg></span><div><strong>画面不上传</strong><span>摄像头画面只在你的手机上处理</span></div></li>
@@ -193,6 +195,7 @@
         <span class="nav-title" id="prep-nav-title"></span>
       </header>
       <div class="content">
+        <div class="notice orange inapp-tip" role="note" hidden><svg><use href="#i-warn"/></svg><p></p></div>
         <p class="eyebrow" id="prep-count"></p>
         <h1 class="large-title" id="prep-name"></h1>
         <p class="sub" id="prep-meta"></p>
@@ -217,6 +220,11 @@
             <div class="segmented small cam" id="prep-cam" role="radiogroup" aria-label="用哪个摄像头"></div>
           </div>
           <p class="row-note" id="prep-cam-note" hidden>后置摄像头拍得更清楚，但你看不到屏幕，跟着语音提示做就行。手机可以靠墙立在地上。</p>
+          <div class="row">
+            <span class="row-text">声音</span>
+            <button type="button" class="btn small plain fit" id="sound-test">试听</button>
+          </div>
+          <p class="row-note" id="sound-note" aria-live="polite" hidden></p>
         </div>
 
         <details class="group disclosure">
@@ -230,7 +238,9 @@
       </div>
       <div class="bottom-bar">
         <button type="button" class="btn primary" id="start-btn">开始</button>
+        <button type="button" class="btn plain" id="guide-btn">不用摄像头，跟着语音做</button>
         <p class="bar-note">将打开摄像头和语音，画面只在本机处理 · <button type="button" class="link-btn" id="demo-btn">用录好的视频演示</button></p>
+        <p class="bar-note model-note" id="prep-model" aria-live="polite" hidden></p>
         <input type="file" id="demo-file" accept="video/*" hidden />
       </div>
     </section>
@@ -240,6 +250,7 @@
       <div class="stage" id="stage">
         <video id="video" playsinline muted></video>
         <canvas id="overlay"></canvas>
+        <div class="guide-stage" id="guide-stage" hidden></div>
       </div>
       <div class="hud-top">
         <button type="button" class="glass-btn" id="finish-btn" aria-label="结束这一组"><svg><use href="#i-close"/></svg></button>
@@ -255,7 +266,11 @@
       <div class="hud-bottom">
         <p class="glass-pill perf" id="perf-note" role="status" hidden></p>
         <div class="prompt" id="prompt" aria-live="polite">准备中…</div>
-        <button type="button" class="btn stop" id="stop-btn"></button>
+        <div class="hud-actions">
+          <button type="button" class="btn plus-btn" id="plus-btn" aria-label="手动记一次">+1</button>
+          <button type="button" class="btn stop" id="stop-btn"></button>
+        </div>
+        <p class="plus-note" id="plus-note">识别没跟上、但你确实做了，就点“+1”补记一次</p>
       </div>
       <div class="loading" id="session-loading">
         <div class="spinner" aria-hidden="true"></div>
