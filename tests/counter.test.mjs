@@ -200,7 +200,7 @@ test('坐姿伸膝：摄像头读数只到 155°（旧标准 160° 刷不出来�
 test('保持期间几次短暂抖出目标区（每次 0.2 秒），不作废，计时暂停', () => {
   const c = createCounter(ex('seated_knee_extension'));
   const shaky = [];
-  for (let i = 0; i < 5; i++) shaky.push([165, 1.2], [140, 0.2]);
+  for (let i = 0; i < 5; i++) shaky.push([165, 1.2], [134, 0.2]);
   const { events, last } = run(c, [[95, 1], ...shaky, [95, 1]]);
   assert.ok(!events.includes('hold_broken'));
   assert.equal(last.reps, 1);
@@ -210,7 +210,7 @@ test('抖动不算保持时间：出界的时间不累计', () => {
   const c = createCounter(ex('seated_knee_extension'));
   // 在目标区共 4 秒（不够 5 秒），中间夹着出界时间
   const seg = [];
-  for (let i = 0; i < 8; i++) seg.push([165, 0.5], [140, 0.5]);
+  for (let i = 0; i < 8; i++) seg.push([165, 0.5], [134, 0.5]); // 134°：v1.1 放宽后仍在目标区外、起始区外
   const { last } = run(c, [[95, 1], ...seg.slice(0, -1)]);
   assert.equal(last.state, 'IN_TARGET');
   assert.ok(last.holdProgress < 1);
@@ -218,7 +218,7 @@ test('抖动不算保持时间：出界的时间不累计', () => {
 
 test('出界超过 graceSec 才作废', () => {
   const c = createCounter(ex('seated_knee_extension'));
-  const { events, last } = run(c, [[95, 1], [165, 2], [140, DEFAULT_COUNTING.graceSec + 0.4]]);
+  const { events, last } = run(c, [[95, 1], [165, 2], [134, DEFAULT_COUNTING.graceSec + 0.4]]);
   assert.ok(events.includes('hold_broken'));
   assert.equal(last.state, 'READY');
 });
@@ -274,4 +274,64 @@ test('安全侧不放宽：蹲太深按原始读数报警，校准修正不影�
   run(c, [[163, 1.5]]); // 修正量 12
   const { last } = run(c, [[144, 0.2]]); // 校正后 156 在目标区，但原始 144 已过 145 的报警线
   assert.equal(last.warn, true);
+});
+
+// ---------- v1.1 目标侧额外放宽（2026-12-10 医院试用反馈：必须伸得很直很平才算一次） ----------
+
+test('v1.1 坐姿伸膝：读数只到 146°（v1.0 要 152°）现在能计数', () => {
+  const c = createCounter(ex('seated_knee_extension'));
+  const { last } = run(c, [[125, 1], [146, 5.5], [125, 1]]);
+  assert.equal(last.reps, 1);
+});
+
+test('v1.1 坐姿伸膝：读数只到 140° 仍不计数（放宽有上限）', () => {
+  const c = createCounter(ex('seated_knee_extension'));
+  const { last } = run(c, [[125, 1], [140, 5.5], [125, 1]]);
+  assert.equal(last.reps, 0);
+});
+
+// v1.0 实际判定线（2026-10-30 版代码算出的值），用来确认 v1.1 只放宽目标侧、起始区一点没收紧
+const V10 = {
+  'seated_knee_extension/base': { enter: 152, rest: 128 },
+  'seated_heel_slide/lt2w': { enter: 98, rest: 107 },
+  'seated_heel_slide/2to6w': { enter: 78, rest: 107 },
+  'seated_heel_slide/gt6w': { enter: 68, rest: 107 },
+  'chair_mini_squat/lt2w': { enter: 160.5, rest: 164.5 },
+  'chair_mini_squat/2to6w': { enter: 158, rest: 162 },
+  'chair_mini_squat/gt6w': { enter: 153, rest: 162 },
+  'ankle_pump/base': { enter: 96, rest: 104 },
+};
+
+test('v1.1 和 v1.0 比：目标侧只会更宽，起始区完全不变', () => {
+  let n = 0;
+  for (const e of config.exercises) {
+    for (const [stage, m] of stagesOf(e)) {
+      const old = V10[`${e.id}/${stage}`];
+      assert.ok(old, `${e.id}/${stage} 缺少 v1.0 基准`);
+      const z = effectiveZones(m);
+      const enter = z.dir === 'up' ? z.enter.min : z.enter.max;
+      const rest = z.dir === 'up' ? z.rest.max : z.rest.min;
+      assert.ok(z.dir === 'up' ? enter <= old.enter : enter >= old.enter, `${e.id}/${stage} 目标侧变严了：${enter}`);
+      assert.equal(rest, old.rest, `${e.id}/${stage} 起始区变了`);
+      n += 1;
+    }
+  }
+  assert.equal(n, Object.keys(V10).length);
+});
+
+test('v1.1 两区间隔很小时不放宽，也不会让两区重叠', () => {
+  // 标准本身只隔 5°（小于 minGapDeg 6°）：两侧都不放宽，判定线就是标准
+  const z = effectiveZones({ rest: { max: 150 }, target: { min: 155 }, warn: null, holdSec: 0, reps: 1 });
+  assert.equal(z.enter.min, 155);
+  assert.equal(z.rest.max, 150);
+  // 隔 10°：两侧各放宽 2°，两区正好隔 minGapDeg
+  const z2 = effectiveZones({ rest: { max: 150 }, target: { min: 160 }, warn: null, holdSec: 0, reps: 1 });
+  assert.equal(z2.enter.min, 158);
+  assert.equal(z2.rest.max, 152);
+});
+
+test('v1.1 targetExtraDeg 写成字符串或负数时不出错、不反向变严', () => {
+  const base = { ...ex('seated_knee_extension') };
+  assert.equal(effectiveZones({ ...base, counting: { targetExtraDeg: '8' } }).enter.min, 144);
+  assert.equal(effectiveZones({ ...base, counting: { targetExtraDeg: -5 } }).enter.min, 152);
 });
