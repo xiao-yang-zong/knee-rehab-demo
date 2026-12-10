@@ -44,6 +44,9 @@
     },
     {
       "id": "seated_heel_slide",
+      "counting": {
+        "minGapDeg": 4
+      },
       "name": "坐姿足跟滑动",
       "priority": 2,
       "posture": "坐在床边或沙发边（不要坐细腿的椅子或凳子），身体侧面对着手机，患侧脚先向前伸出，膝盖微弯，脚跟着地。",
@@ -210,8 +213,7 @@
     {
       "id": "ankle_pump",
       "counting": {
-        "minGapDeg": 4,
-        "restYieldDeg": 0
+        "minGapDeg": 4
       },
       "name": "踝泵",
       "joint": "ankle",

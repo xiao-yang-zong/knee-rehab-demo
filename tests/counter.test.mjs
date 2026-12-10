@@ -290,26 +290,47 @@ test('v1.1 坐姿伸膝：读数只到 140° 仍不计数（放宽有上限）',
   assert.equal(last.reps, 0);
 });
 
-test('v1.1 目标侧比 v1.0 宽，且起始区最多收紧 restYieldDeg', () => {
+// v1.0 实际判定线（2026-10-30 版代码算出的值），用来确认 v1.1 只放宽目标侧、起始区一点没收紧
+const V10 = {
+  'seated_knee_extension/base': { enter: 152, rest: 128 },
+  'seated_heel_slide/lt2w': { enter: 98, rest: 107 },
+  'seated_heel_slide/2to6w': { enter: 78, rest: 107 },
+  'seated_heel_slide/gt6w': { enter: 68, rest: 107 },
+  'chair_mini_squat/lt2w': { enter: 160.5, rest: 164.5 },
+  'chair_mini_squat/2to6w': { enter: 158, rest: 162 },
+  'chair_mini_squat/gt6w': { enter: 153, rest: 162 },
+  'ankle_pump/base': { enter: 96, rest: 104 },
+};
+
+test('v1.1 和 v1.0 比：目标侧只会更宽，起始区完全不变', () => {
+  let n = 0;
   for (const e of config.exercises) {
     for (const [stage, m] of stagesOf(e)) {
+      const old = V10[`${e.id}/${stage}`];
+      assert.ok(old, `${e.id}/${stage} 缺少 v1.0 基准`);
       const z = effectiveZones(m);
-      const old = effectiveZones({ ...m, counting: { ...(m.counting || {}), targetExtraDeg: 0 } });
-      const yieldMax = z.counting.restYieldDeg;
-      if (z.dir === 'up') {
-        assert.ok(z.enter.min <= old.enter.min, `${e.id}/${stage} 目标侧变严了`);
-        assert.ok(z.rest.max >= old.rest.max - yieldMax - 1e-9, `${e.id}/${stage} 起始区收紧太多`);
-      } else {
-        assert.ok(z.enter.max >= old.enter.max, `${e.id}/${stage} 目标侧变严了`);
-        assert.ok(z.rest.min <= old.rest.min + yieldMax + 1e-9, `${e.id}/${stage} 起始区收紧太多`);
-      }
+      const enter = z.dir === 'up' ? z.enter.min : z.enter.max;
+      const rest = z.dir === 'up' ? z.rest.max : z.rest.min;
+      assert.ok(z.dir === 'up' ? enter <= old.enter : enter >= old.enter, `${e.id}/${stage} 目标侧变严了：${enter}`);
+      assert.equal(rest, old.rest, `${e.id}/${stage} 起始区变了`);
+      n += 1;
     }
   }
+  assert.equal(n, Object.keys(V10).length);
 });
 
-test('v1.1 踝泵两端都要用力：起始区（绷脚）不收紧', () => {
-  const m = ex('ankle_pump');
-  const z = effectiveZones(m);
-  const old = effectiveZones({ ...m, counting: { ...(m.counting || {}), targetExtraDeg: 0, minGapDeg: 6 } });
-  assert.equal(z.rest.min, old.rest.min);
+test('v1.1 两区间隔很小时不放宽，也不会让两区重叠', () => {
+  // 标准本身只隔 5°（小于 minGapDeg 6°）：两侧都不放宽，判定线就是标准
+  const z = effectiveZones({ rest: { max: 150 }, target: { min: 155 }, warn: null, holdSec: 0, reps: 1 });
+  assert.equal(z.enter.min, 155);
+  assert.equal(z.rest.max, 150);
+  // 隔 10°：两侧各放宽 2°，两区正好隔 minGapDeg
+  const z2 = effectiveZones({ rest: { max: 150 }, target: { min: 160 }, warn: null, holdSec: 0, reps: 1 });
+  assert.ok(z2.enter.min - z2.rest.max >= z2.counting.minGapDeg - 1e-9);
+});
+
+test('v1.1 targetExtraDeg 写成字符串或负数时不出错、不反向变严', () => {
+  const base = { ...ex('seated_knee_extension') };
+  assert.equal(effectiveZones({ ...base, counting: { targetExtraDeg: '8' } }).enter.min, 144);
+  assert.equal(effectiveZones({ ...base, counting: { targetExtraDeg: -5 } }).enter.min, 152);
 });
