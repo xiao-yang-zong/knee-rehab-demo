@@ -15,6 +15,9 @@
 //      （MediaPipe / ML Kit RepetitionCounter 用 enter=6、exit=4 两个阈值，原理相同）
 //   3. 保持容错 graceSec：保持期间短暂出界或看不到腿，在这个时间内回来不作废，只是计时暂停。
 //      一回到起始姿势就算放弃，立即作废。
+//   5. 目标侧额外放宽 targetExtraDeg（v1.1，2026-12-10，医院试用反馈“必须伸得很直很平才算一次”）：
+//      只往“更容易达到目标”的方向再放宽约 8°，安全侧（warn）和远端边界不变。
+//      两区间隔不够时，优先给目标侧放宽，起始区的余量最多让出 restYieldDeg 度，再不够就少放宽。
 //   4. 站直校准 calibrate（只用于站着做的动作）：站直不动约 1 秒，记下此时读数，
 //      把“摄像头读出来的站直角度”校正到 refDeg，消掉拍摄角度造成的固定偏差。
 // 安全侧不放宽：warn（蹲太深）始终用未校正的原始角度和配置里的原始阈值；过快提示不变。
@@ -30,6 +33,8 @@ export const DEFAULT_COUNTING = {
   hysteresisDeg: 5, // 迟滞（度）
   graceSec: 0.8,    // 保持容错（秒）
   minGapDeg: 6,     // 放宽后起始区与目标区的最小间隔（度）
+  targetExtraDeg: 8, // 目标侧额外放宽（度），v1.1 医院试用反馈判定太严
+  restYieldDeg: 4,   // 两区间隔不够时，起始区余量最多让给目标侧的度数（两端都要用力的动作在 exercises.json 里设 0）
 };
 
 const CAL_STILL_SPEED = 20; // 站直校准：角速度低于这个值（度/秒）算“站着不动”
@@ -57,8 +62,14 @@ export function effectiveZones(exercise) {
   const m = Math.max(0, Math.min(c.marginDeg, (gap - c.minGapDeg) / 2));
   const s = up ? 1 : -1; // 从起始区朝目标区的方向
 
-  const restZone = up ? { ...rest, max: restB + m } : { ...rest, min: restB - m };
-  const reachEnter = reachB - s * m;
+  // 目标侧放宽 mt = 测量余量 + 额外放宽；两区间隔不够时，起始区余量 mr 最多让出 restYieldDeg 度给目标侧
+  const room = Math.max(0, gap - c.minGapDeg);           // 两侧放宽加起来最多能用的度数
+  const mrFloor = Math.max(0, m - (c.restYieldDeg ?? 0)); // 起始区余量的保底
+  const mt = Math.max(m, Math.min(m + (c.targetExtraDeg || 0), room - mrFloor));
+  const mr = Math.max(0, Math.min(m, room - mt));
+
+  const restZone = up ? { ...rest, max: restB + mr } : { ...rest, min: restB - mr };
+  const reachEnter = reachB - s * mt;
   const reachStay = reachEnter - s * c.hysteresisDeg;
   // 远端边界（例如微蹲“最多蹲到 30°”）只按配置，不放宽，也不能进入警告区
   const farKey = up ? 'max' : 'min';
