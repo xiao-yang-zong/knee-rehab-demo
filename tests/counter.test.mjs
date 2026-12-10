@@ -326,7 +326,8 @@ test('v1.1 两区间隔很小时不放宽，也不会让两区重叠', () => {
   assert.equal(z.rest.max, 150);
   // 隔 10°：两侧各放宽 2°，两区正好隔 minGapDeg
   const z2 = effectiveZones({ rest: { max: 150 }, target: { min: 160 }, warn: null, holdSec: 0, reps: 1 });
-  assert.ok(z2.enter.min - z2.rest.max >= z2.counting.minGapDeg - 1e-9);
+  assert.equal(z2.enter.min, 158);
+  assert.equal(z2.rest.max, 152);
 });
 
 test('v1.1 targetExtraDeg 写成字符串或负数时不出错、不反向变严', () => {
