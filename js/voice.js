@@ -86,15 +86,24 @@ function play(text, force) {
   if (!a || !clips?.has(k)) { ttsSpeak(text, force); return; }
   if (ttsSupported()) window.speechSynthesis.cancel();
   a.pause();
+  let fellBack = false; // 播放失败时 error 事件和 play() 的报错可能都会来，只朗读一次
+  const fallback = () => { if (!fellBack && a.dataset.key === k) { fellBack = true; ttsSpeak(text, force); } };
+  a.dataset.key = k;
   a.onended = force ? () => { importantUntil = 0; } : null;
-  a.onerror = () => ttsSpeak(text, force);
+  a.onerror = fallback;
   a.src = `${VOICE_DIR}${k}.m4a`;
   const p = a.play();
-  if (p?.catch) p.catch((err) => { if (err?.name !== 'AbortError') ttsSpeak(text, force); });
+  if (p?.catch) p.catch((err) => { if (err?.name !== 'AbortError') fallback(); });
 }
 
 // 在点击事件里调用：让 iPhone 允许之后自动出声。会把 text 这句话播出来。
+// 同时用朗读功能静音读一个空格，把朗读也解锁：训练中某段音频加载失败、改用朗读兜底时，iPhone 才能出声。
 export function unlock(text = '开始训练') {
+  if (ttsSupported() && clips?.has(voiceKey(text))) {
+    const u = new SpeechSynthesisUtterance(' ');
+    u.volume = 0;
+    window.speechSynthesis.speak(u);
+  }
   speak(text, { force: true });
   importantUntil = 0; // 解锁用的这一句不算“重要的话”，后面的提示可以正常打断它
 }

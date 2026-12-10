@@ -6,6 +6,15 @@
 // 一次动作的时间线（秒）：开始做（moveSec）→ 保持（ex.holdSec，没有就跳过）→ 回到起始（returnSec）→ 记一次 → 歇一下（restSec）
 export const GUIDE_TIMING = { startSec: 4, moveSec: 3, returnSec: 3, restSec: 2 };
 
+// 有安全提醒（蹲太深、超过医生给的屈膝上限）的动作不提供跟练：不开摄像头就没法提醒，安全侧不放宽。
+// ex 要用计划里的那份（医嘱护栏会给动作加上 warn，见 plan.js 的 applyGuard）。
+export function guideAllowed(ex) {
+  return !ex?.warn && !ex?.prompts?.warn;
+}
+
+// 超过这么久没调用 update（手机锁屏、切到别的 App），就认为暂停过：回来后从当前阶段重新计时，不补记没做的次数
+export const GUIDE_PAUSE_SEC = 1.5;
+
 export function createGuide(ex, timing = {}) {
   const T = { ...GUIDE_TIMING, ...timing };
   const holdSec = Math.max(Number(ex.holdSec) || 0, 0);
@@ -13,6 +22,7 @@ export function createGuide(ex, timing = {}) {
   let since = 0; // 这一阶段开始的时间
   let reps = 0;
   let done = false;
+  let lastT = NaN;
 
   const length = { start: T.startSec, move: T.moveSec, hold: holdSec, back: T.returnSec, rest: T.restSec };
 
@@ -23,7 +33,10 @@ export function createGuide(ex, timing = {}) {
 
   // 每次最多走一个阶段；阶段起点按上一阶段的结束时间算，不按调用时间，节奏不会越走越慢
   function update(t) {
-    if (done || !(t - since >= length[phase])) return snapshot(null, t);
+    if (done) return snapshot(null, t);
+    if (Number.isFinite(lastT) && t - lastT > GUIDE_PAUSE_SEC) since += t - lastT; // 暂停的时间不算
+    lastT = t;
+    if (!(t - since >= length[phase])) return snapshot(null, t);
     since += length[phase];
     let event = null;
     switch (phase) {

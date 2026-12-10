@@ -341,9 +341,19 @@ test('手动 +1：直接记一次，回到等下一次；够数就结束；结�
   let s = c.manual(1);
   assert.equal(s.event, 'rep');
   assert.equal(s.reps, 1);
-  assert.equal(s.state, 'READY');
+  assert.equal(s.state, 'WAIT_REST', '手动记一次后要先回到起始姿势，腿还在目标位时不会再被数一次');
   s = c.manual(2);
   assert.equal(s.event, 'done');
   assert.ok(s.done);
   assert.equal(c.manual(3).reps, 2);
+});
+
+test('手动 +1 时腿还停在目标位：摄像头不会再把这一次数一遍', () => {
+  const e = ex('seated_knee_extension');
+  const c = createCounter(e);
+  run(c, [[110, 1], [175, 2]]); // 抬起来，正在保持（还没保持够）
+  c.manual(3);
+  const { events } = run(c, [[175, 10]]);
+  assert.ok(!events.includes('rep'));
+  assert.equal(c.reps, 1);
 });

@@ -35,14 +35,30 @@ test('下载卡住（一直收不到数据）时及时放弃，报 ModelStall；
     })));
     await assert.rejects(prepareModel({ base: 'x/', stallMs: 50 }), { name: 'ModelStall' });
 
-    globalThis.fetch = () => Promise.resolve(new Response(new Uint8Array(10)));
+    const { modelFiles } = await import('../js/modelcache.js');
+    const sizeOf = (url) => modelFiles().find((f) => url.endsWith(f.name)).size;
+    globalThis.fetch = (url) => Promise.resolve(new Response(new Uint8Array(sizeOf(url))));
     let last;
     const off = onModelProgress((s) => { last = s; });
     const urls = await prepareModel({ base: 'x/', stallMs: 50 });
     off();
     assert.ok([...urls.values()].every((u) => u.startsWith('blob:')));
     assert.ok(last.done);
-    assert.equal(last.loaded, last.total, '实际大小和表里不一样时，进度也要补到 100%');
+    assert.equal(last.loaded, last.total);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('拿到网页（Wi-Fi 登录页）或大小不对的文件：算失败，不当成模型', async () => {
+  const { clearModelCache, prepareModel } = await import('../js/modelcache.js');
+  const realFetch = globalThis.fetch;
+  try {
+    await clearModelCache();
+    globalThis.fetch = () => Promise.resolve(new Response('<html>login</html>', { headers: { 'content-type': 'text/html' } }));
+    await assert.rejects(prepareModel({ base: 'y/' }), /html/);
+    globalThis.fetch = () => Promise.resolve(new Response(new Uint8Array(3)));
+    await assert.rejects(prepareModel({ base: 'z/' }), /size/);
   } finally {
     globalThis.fetch = realFetch;
   }

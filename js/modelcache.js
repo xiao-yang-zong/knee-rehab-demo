@@ -61,8 +61,11 @@ async function dropOldCaches() {
 }
 
 // 边下载边报告进度；stallMs 内一个字节都没收到就放弃（网络卡死），抛出 name = 'ModelStall' 的错误
-async function download(url, onBytes, stallMs) {
+// group：同一次准备共用的 AbortController，任何一个文件失败就取消全部，重试时不会和旧下载抢网速
+async function download(url, onBytes, stallMs, group) {
   const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  const abortAll = () => ctrl?.abort();
+  group?.signal.addEventListener('abort', abortAll);
   let timer = null;
   let stalled = false;
   const arm = () => {
@@ -73,6 +76,8 @@ async function download(url, onBytes, stallMs) {
   try {
     const res = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    // 连上了需要登录的 Wi-Fi、或者文件不存在时，服务器可能返回一个网页（HTTP 200），不能当成模型存起来
+    if (/text\/html/i.test(res.headers.get('content-type') || '')) throw new Error('got html instead of model file');
     if (!res.body?.getReader) { // 很老的浏览器：不能边下边数，下完一次性报告
       const buf = await res.arrayBuffer();
       onBytes(buf.byteLength);
@@ -93,10 +98,12 @@ async function download(url, onBytes, stallMs) {
     throw err;
   } finally {
     clearTimeout(timer);
+    group?.signal.removeEventListener('abort', abortAll);
   }
 }
 
 let job = null;             // 正在进行或已经完成的那一次准备（整个页面只做一次）
+let generation = 0;         // 第几次准备；失败后重试时，旧的那次不再改进度
 const listeners = new Set();
 const state = { loaded: 0, total: 0, done: false, fromCache: true, error: null };
 
@@ -115,6 +122,9 @@ export function onModelProgress(fn) {
 export function prepareModel({ base, stallMs = 20000 } = {}) {
   if (job) return job;
   const files = modelFiles();
+  const gen = ++generation;
+  const group = typeof AbortController === 'function' ? new AbortController() : null;
+  const mine = () => gen === generation;
   state.loaded = 0; state.total = totalBytes(files); state.done = false; state.fromCache = true; state.error = null;
   emit();
   job = (async () => {
@@ -126,24 +136,32 @@ export function prepareModel({ base, stallMs = 20000 } = {}) {
       let blob = null;
       if (cache) {
         try { const hit = await cache.match(url); if (hit) blob = await hit.blob(); } catch (_) { blob = null; }
+        if (blob && blob.size !== f.size) blob = null; // 缓存里的文件不完整：重新下载
       }
       if (blob) {
-        state.loaded += f.size; emit();
+        if (mine()) { state.loaded += f.size; emit(); }
       } else {
-        state.fromCache = false;
-        let got = 0;
-        const data = await download(url, (n) => { got += n; state.loaded += n; emit(); }, stallMs);
-        state.loaded += f.size - got; // 用实际大小和表里大小的差补齐，进度不会超过或停在 99%
+        if (mine()) state.fromCache = false;
+        const data = await download(url, (n) => { if (mine()) { state.loaded += n; emit(); } }, stallMs, group);
         blob = data instanceof Blob ? data : new Blob([data]);
+        // 大小不对（下载不完整，或者拿到的不是模型文件）：不存进缓存，这次算失败，下次重新下载
+        if (blob.size !== f.size) throw new Error(`${f.name} size ${blob.size} != ${f.size}`);
         if (cache) {
           try { await cache.put(url, new Response(blob, { headers: { 'content-type': f.type } })); } catch (_) { /* 存储空间不够等：下次再下 */ }
         }
       }
       urls.set(f.name, URL.createObjectURL(new Blob([blob], { type: f.type })));
-    }));
-    state.done = true; emit();
+    })).catch((err) => { group?.abort(); throw err; });
+    if (mine()) { state.done = true; emit(); }
     return urls;
   })();
-  job.catch((err) => { state.error = err; job = null; emit(); });
+  job.catch((err) => { if (mine()) { state.error = err; job = null; emit(); } });
   return job;
+}
+
+// 模型启动失败时调用：清掉本机缓存的模型文件，下次重新下载（万一存进去的文件是坏的，不会一直打不开）
+export async function clearModelCache() {
+  job = null;
+  generation += 1;
+  try { if (typeof caches === 'object') await caches.delete(MODEL_CACHE); } catch (_) { /* ignore */ }
 }

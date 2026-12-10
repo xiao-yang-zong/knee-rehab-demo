@@ -225,11 +225,12 @@ export function createCounter(exercise) {
   }
 
   // 手动 +1：识别没跟上、但患者确实做了这一次时，由患者或家属点按钮补记。
-  // 直接记一次，回到“等下一次”；记录里单独记手动补了几次，给康复师看时会标出来。
+  // 直接记一次，然后必须先回到起始姿势才开始数下一次（腿还停在目标位时点的 +1，不会被摄像头再数一次）。
+  // 记录里单独记手动补了几次，给康复师看时会标出来。
   function manual(t) {
     if (done) return snapshot(null, t);
     reps += 1;
-    state = 'READY';
+    state = 'WAIT_REST';
     holdAcc = 0;
     outSince = NaN;
     let event = 'rep';

@@ -12,9 +12,9 @@
 import { angleDeg } from './angle.js';
 import { createCounter, createSmoother } from './counter.js';
 import { startCamera, stopCamera, startVideoFile, stopVideo, createPoseTracker, pickLeg, VENDOR } from './pose.js';
-import { prepareModel, onModelProgress, progressText } from './modelcache.js';
+import { prepareModel, onModelProgress, progressText, clearModelCache } from './modelcache.js';
 import { openInBrowserTip } from './env.js';
-import { createGuide } from './guide.js';
+import { createGuide, guideAllowed } from './guide.js';
 import { drawFrame } from './draw.js';
 import * as voice from './voice.js';
 import * as store from './storage.js';
@@ -695,12 +695,8 @@ function exerciseTexts(ex) {
   const reps = Array.from({ length: ex.reps }, (_, i) => p.rep?.replace('{n}', i + 1));
   const g = app.copy.guide;
   const guideReps = Array.from({ length: ex.reps }, (_, i) => g.rep.replace('{n}', i + 1));
-  return [...Object.values(p).filter((t) => !t.includes('{n}')), ...reps, ...guideReps, g.start, g.done,
+  return [...Object.values(p).filter((t) => typeof t === 'string' && !t.includes('{n}')), ...reps, ...guideReps, g.start, g.done,
     app.copy.lostMessage, app.copy.lostMessageAnkle, app.copy.lostDuringHold, app.copy.interference, app.copy.stopMessage];
-}
-
-function guideAllowed(ex) {
-  return !ex.warn;
 }
 
 function onSoundTest() {
@@ -804,7 +800,7 @@ async function startSession(file = null) {
     session.tracker = createPoseTracker(video, (frame) => onFrame(session, frame, canvas), fileUrls);
     session.tracker.start();
 
-    const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('姿态模型加载超时。请确认是通过 http 或 https 链接打开的（不是直接双击文件），或者换一台性能更好的手机再试。')), MODEL_TIMEOUT_MS));
+    const timeout = new Promise((_, rej) => setTimeout(() => { const e = new Error('model start timeout'); e.name = 'ModelStartFailed'; rej(e); }, MODEL_TIMEOUT_MS));
     await Promise.race([session.tracker.ready, timeout]);
     if (app.session === session) {
       $('#session-loading').hidden = true;
@@ -819,6 +815,7 @@ async function startSession(file = null) {
     }
   } catch (err) {
     console.error(err);
+    if (err.name === 'ModelStartFailed') clearModelCache(); // 万一本机存的模型文件坏了，下次重新下载
     endSession({ save: false });
     stopVideo(video);
     app.prepError = cameraErrorText(err);
@@ -851,7 +848,9 @@ function cameraErrorText(err) {
 function baseErrorText(err) {
   switch (err.name) {
     case 'ModelStall':
-      return app.copy.loadingModel.stall;
+      return guideAllowed(findPlanExercise(app.prepId)) ? app.copy.loadingModel.stall : app.copy.loadingModel.stallNoGuide;
+    case 'ModelStartFailed':
+      return app.copy.loadingModel.failed;
     case 'NotAllowedError':
     case 'SecurityError':
       return '没有拿到摄像头权限。请点浏览器地址栏旁边的图标，允许使用摄像头，然后点“重试”。';
@@ -969,6 +968,9 @@ function onPlusOne() {
   const s = app.session;
   if (!s || s.finished || s.guide) return;
   const t = (performance.now() - s.t0) / 1000;
+  // 防连点：两次 +1 至少隔 1.5 秒（手抖点两下只算一次）
+  if (t - (s.lastManualT ?? -Infinity) < 1.5) return;
+  s.lastManualT = t;
   const snap = s.counter.manual(t);
   if (!snap.event) return;
   s.manual += 1;
@@ -1028,6 +1030,7 @@ function startGuided() {
   $('#guide-stage').innerHTML = demoSVG(ex.id, `${ex.name}示意`) + '<p class="demo-cap">示意动画，跟着语音的节奏做</p>';
   pauseIfReducedMotion($('#guide-stage'));
   go('#session');
+  keepScreenOn(session);
 
   const PROMPT = { ready: 'ready', enter_target: 'enter_target', held: 'held' };
   session.timer = setInterval(() => {
@@ -1039,6 +1042,16 @@ function startGuided() {
     else if (snap.event === 'rep') { showReps(snap.reps); showPrompt(g.rep.replace('{n}', snap.reps), 'rep', 0); }
     else if (snap.event === 'done') { showReps(snap.reps); showPrompt(g.done, 'done', 0); finishSession(); }
   }, 100);
+}
+
+// 跟练时不开摄像头，手机可能自动锁屏：能申请“屏幕常亮”就申请（iOS 16.4+、安卓 Chrome 支持），结束时释放
+async function keepScreenOn(session) {
+  try {
+    if (!navigator.wakeLock?.request) return;
+    const lock = await navigator.wakeLock.request('screen');
+    if (app.session === session && !session.finished) session.wakeLock = lock;
+    else lock.release();
+  } catch (_) { /* 不支持或被拒绝：锁屏后回来，跟练从当前阶段继续，不会补记 */ }
 }
 
 // 帧率门控：手机太卡时提示一句（只显示文字，不打断语音），恢复后自动隐藏
@@ -1097,6 +1110,7 @@ function endSession({ save, stopped = false }) {
   app.session = null;
   if (s.tracker) s.tracker.close();
   if (s.timer) clearInterval(s.timer);
+  s.wakeLock?.release?.().catch?.(() => {});
   stopVideo($('#video'));
   if (!save) { voice.stopSpeaking(); return; }
 
