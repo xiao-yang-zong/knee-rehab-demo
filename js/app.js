@@ -70,6 +70,7 @@ const app = {
   stack: [],            // 本次打开页面后的浏览记录（用于返回按钮和判断后退）
   replacing: false,     // 下一次 hashchange 来自 location.replace
   prepError: '',        // 摄像头出错时留给“动作准备”页显示的提示
+  modelFailures: 0,     // 本次打开页面后识别启动连续失败了几次
   course: null,         // 从课程进入训练时：{ id }；从“今天”进入时为 null
   courses: null,        // config/courses.json
   therapists: null,     // config/therapists.json
@@ -798,6 +799,7 @@ async function startSession(file = null) {
     $('#loading-text').textContent = L.cached;
 
     session.tracker = createPoseTracker(video, (frame) => onFrame(session, frame, canvas), fileUrls);
+    session.tracker.ready.then(() => { app.modelFailures = 0; });
     session.tracker.start();
 
     const timeout = new Promise((_, rej) => setTimeout(() => { const e = new Error('model start timeout'); e.name = 'ModelStartFailed'; rej(e); }, MODEL_TIMEOUT_MS));
@@ -815,7 +817,8 @@ async function startSession(file = null) {
     }
   } catch (err) {
     console.error(err);
-    if (err.name === 'ModelStartFailed') clearModelCache(); // 万一本机存的模型文件坏了，下次重新下载
+    // 启动失败多半是手机慢；连续第 2 次才怀疑本机存的模型文件坏了，删掉重新下载
+    if (err.name === 'ModelStartFailed' && ++app.modelFailures >= 2) { err.cleared = true; app.modelFailures = 0; clearModelCache(); }
     endSession({ save: false });
     stopVideo(video);
     app.prepError = cameraErrorText(err);
@@ -841,16 +844,17 @@ async function openCameraWithTimeout(video, facing) {
 
 function cameraErrorText(err) {
   const tip = openInBrowserTip(navigator.userAgent);
-  const text = baseErrorText(err);
-  return tip && err.name !== 'ModelStall' ? `${text} ${tip}` : text;
+  let text = baseErrorText(err);
+  if (/^Model/.test(err.name) && guideAllowed(findPlanExercise(app.prepId))) text += app.copy.loadingModel.guideHint;
+  return tip && !/^Model/.test(err.name) ? `${text} ${tip}` : text;
 }
 
 function baseErrorText(err) {
   switch (err.name) {
     case 'ModelStall':
-      return guideAllowed(findPlanExercise(app.prepId)) ? app.copy.loadingModel.stall : app.copy.loadingModel.stallNoGuide;
+      return app.copy.loadingModel.stall;
     case 'ModelStartFailed':
-      return app.copy.loadingModel.failed;
+      return err.cleared ? app.copy.loadingModel.failedCleared : app.copy.loadingModel.failed;
     case 'NotAllowedError':
     case 'SecurityError':
       return '没有拿到摄像头权限。请点浏览器地址栏旁边的图标，允许使用摄像头，然后点“重试”。';
@@ -971,6 +975,9 @@ function onPlusOne() {
   // 防连点：两次 +1 至少隔 1.5 秒（手抖点两下只算一次）
   if (t - (s.lastManualT ?? -Infinity) < 1.5) return;
   s.lastManualT = t;
+  const btn = $('#plus-btn');
+  btn.disabled = true; // 灰 1.5 秒，让人知道已经点上了
+  setTimeout(() => { btn.disabled = false; }, 1500);
   const snap = s.counter.manual(t);
   if (!snap.event) return;
   s.manual += 1;
@@ -1034,7 +1041,7 @@ function startGuided() {
 
   const PROMPT = { ready: 'ready', enter_target: 'enter_target', held: 'held' };
   session.timer = setInterval(() => {
-    if (app.session !== session || session.finished) return;
+    if (app.session !== session || session.finished || document.hidden) return;
     const snap = guide.update((performance.now() - session.t0) / 1000);
     setHold(snap.holdProgress);
     if (!snap.event) return;
@@ -1042,6 +1049,19 @@ function startGuided() {
     else if (snap.event === 'rep') { showReps(snap.reps); showPrompt(g.rep.replace('{n}', snap.reps), 'rep', 0); }
     else if (snap.event === 'done') { showReps(snap.reps); showPrompt(g.done, 'done', 0); finishSession(); }
   }, 100);
+}
+
+// 跟练时锁屏、切到别的 App：暂停计时，回来接着做，不补记离开期间的次数；回来重新申请屏幕常亮
+function onVisibilityChange() {
+  const s = app.session;
+  if (!s?.guide || s.finished) return;
+  if (document.hidden) {
+    s.hiddenAt = performance.now();
+  } else if (Number.isFinite(s.hiddenAt)) {
+    s.t0 += performance.now() - s.hiddenAt;
+    s.hiddenAt = NaN;
+    keepScreenOn(s);
+  }
 }
 
 // 跟练时不开摄像头，手机可能自动锁屏：能申请“屏幕常亮”就申请（iOS 16.4+、安卓 Chrome 支持），结束时释放
@@ -1631,6 +1651,7 @@ function bindEvents() {
   window.addEventListener('scroll', updateNavbars, { passive: true });
   window.addEventListener('hashchange', route);
   window.addEventListener('pagehide', () => endSession({ save: false }));
+  document.addEventListener('visibilitychange', onVisibilityChange);
 }
 
 async function init() {

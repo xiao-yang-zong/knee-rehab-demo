@@ -357,3 +357,12 @@ test('手动 +1 时腿还停在目标位：摄像头不会再把这一次数一�
   assert.ok(!events.includes('rep'));
   assert.equal(c.reps, 1);
 });
+
+test('手动 +1 时腿已经回到起始位：直接等下一次，不再发“准备”提示（不打断“第 N 次”）', () => {
+  const c = createCounter(ex('seated_knee_extension'));
+  run(c, [[110, 1]]);
+  c.manual(1);
+  const { events } = run(c, [[110, 1]]);
+  assert.deepEqual(events, []);
+  assert.equal(c.state, 'READY');
+});

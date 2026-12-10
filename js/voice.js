@@ -99,12 +99,12 @@ function play(text, force) {
 // 在点击事件里调用：让 iPhone 允许之后自动出声。会把 text 这句话播出来。
 // 同时用朗读功能静音读一个空格，把朗读也解锁：训练中某段音频加载失败、改用朗读兜底时，iPhone 才能出声。
 export function unlock(text = '开始训练') {
-  if (ttsSupported() && clips?.has(voiceKey(text))) {
+  speak(text, { force: true });
+  if (ttsSupported() && clips?.has(voiceKey(text))) { // 先播音频（play 里会 cancel 朗读），再静音读，免得被立刻取消
     const u = new SpeechSynthesisUtterance(' ');
     u.volume = 0;
     window.speechSynthesis.speak(u);
   }
-  speak(text, { force: true });
   importantUntil = 0; // 解锁用的这一句不算“重要的话”，后面的提示可以正常打断它
 }
 

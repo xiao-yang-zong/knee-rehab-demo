@@ -104,6 +104,7 @@ async function download(url, onBytes, stallMs, group) {
 
 let job = null;             // 正在进行或已经完成的那一次准备（整个页面只做一次）
 let generation = 0;         // 第几次准备；失败后重试时，旧的那次不再改进度
+let clearing = null;        // 正在清缓存：新的准备要等它清完，免得刚存进去的文件又被删掉
 const listeners = new Set();
 const state = { loaded: 0, total: 0, done: false, fromCache: true, error: null };
 
@@ -128,6 +129,7 @@ export function prepareModel({ base, stallMs = 20000 } = {}) {
   state.loaded = 0; state.total = totalBytes(files); state.done = false; state.fromCache = true; state.error = null;
   emit();
   job = (async () => {
+    if (clearing) await clearing;
     const cache = await openCache();
     dropOldCaches();
     const urls = new Map();
@@ -160,8 +162,11 @@ export function prepareModel({ base, stallMs = 20000 } = {}) {
 }
 
 // 模型启动失败时调用：清掉本机缓存的模型文件，下次重新下载（万一存进去的文件是坏的，不会一直打不开）
-export async function clearModelCache() {
+export function clearModelCache() {
   job = null;
   generation += 1;
-  try { if (typeof caches === 'object') await caches.delete(MODEL_CACHE); } catch (_) { /* ignore */ }
+  clearing = (async () => {
+    try { if (typeof caches === 'object') await caches.delete(MODEL_CACHE); } catch (_) { /* ignore */ }
+  })().finally(() => { clearing = null; });
+  return clearing;
 }
