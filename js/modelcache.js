@@ -105,6 +105,7 @@ async function download(url, onBytes, stallMs, group) {
 let job = null;             // 正在进行或已经完成的那一次准备（整个页面只做一次）
 let generation = 0;         // 第几次准备；失败后重试时，旧的那次不再改进度
 let clearing = null;        // 正在清缓存：新的准备要等它清完，免得刚存进去的文件又被删掉
+let lastUrls = null;        // 上一次准备好的 blob: 地址；清缓存重下时释放，免得占着手机内存
 const listeners = new Set();
 const state = { loaded: 0, total: 0, done: false, fromCache: true, error: null };
 
@@ -133,6 +134,7 @@ export function prepareModel({ base, stallMs = 20000 } = {}) {
     const cache = await openCache();
     dropOldCaches();
     const urls = new Map();
+    const revokeAll = () => urls.forEach((u) => { try { URL.revokeObjectURL(u); } catch (_) { /* ignore */ } });
     await Promise.all(files.map(async (f) => {
       const url = base + f.name;
       let blob = null;
@@ -152,9 +154,11 @@ export function prepareModel({ base, stallMs = 20000 } = {}) {
           try { await cache.put(url, new Response(blob, { headers: { 'content-type': f.type } })); } catch (_) { /* 存储空间不够等：下次再下 */ }
         }
       }
+      if (group?.signal.aborted) return; // 别的文件已经失败：不再生成用不上的地址
       urls.set(f.name, URL.createObjectURL(new Blob([blob], { type: f.type })));
-    })).catch((err) => { group?.abort(); throw err; });
+    })).catch((err) => { group?.abort(); revokeAll(); throw err; }); // 失败：这次已经做好的地址用不上了，释放
     if (mine()) { state.done = true; emit(); }
+    lastUrls = urls;
     return urls;
   })();
   job.catch((err) => { if (mine()) { state.error = err; job = null; emit(); } });
@@ -162,7 +166,10 @@ export function prepareModel({ base, stallMs = 20000 } = {}) {
 }
 
 // 模型启动失败时调用：清掉本机缓存的模型文件，下次重新下载（万一存进去的文件是坏的，不会一直打不开）
+// 调用前要先关掉正在用这些文件的识别（app.js 里先 endSession 再清）。
 export function clearModelCache() {
+  lastUrls?.forEach((u) => { try { URL.revokeObjectURL(u); } catch (_) { /* ignore */ } });
+  lastUrls = null;
   job = null;
   generation += 1;
   clearing = (async () => {

@@ -15,11 +15,27 @@ let zhVoice = null;
 let lastSpoken = {};
 let clips = null;   // 有预录音频的句子：Set(哈希)。还没加载完时为 null，先用朗读兜底
 let audio = null;   // 整个页面共用一个 <audio>：iPhone 上同一个元素在点击里播过一次，之后才能自动播放
-let importantUntil = 0; // 重要的话（停止、就医建议）播完之前，普通提示不打断它
+let importantUntil = 0; // 重要的话（停止、就医建议）和安全提醒播完之前，级别更低的提示不打断它
+let importantLevel = 0; // 正在播的那句的级别：3 重要的话（force），2 蹲太深 / 超过角度，1 慢一点
+let pending = null;     // 被安全提醒挡住的最后一句普通提示（如“可以慢慢放下了”），安全提醒播完后补播
+let pendingTimer = null;
+const PENDING_MAX_AGE_MS = 6000; // 挡住太久的提示已经不合时宜，不再补播
+
+// 朗读兜底时选哪个中文声音。苹果设备（Mac、iPhone）的中文列表排在最前面的是 Eddy、Grandpa、Rocko 这类
+// 趣味 / 低质量声音（男声、机器味重、断断续续），以前直接取第一个，所以兜底朗读很难听。
+// 现在优先选自然的普通话声音（婷婷等），趣味声音放到最后；都没有才用别的中文声音。
+const GOOD_ZH = /tingting|婷婷|lili|莉莉|yu-?shu|语舒|xiaoxiao|晓晓|xiaoyi|晓伊|yunxi|huihui|慧慧|yaoyao|kangkang|google\s*普通话|普通话/i;
+const NOVELTY = /eddy|flo\b|grandma|grandpa|reed|rocko|sandy|shelley|bad news|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|albert|bahh|junior|ralph|fred|kathy/i;
+export function chooseVoice(voices = []) {
+  const score = (v) => {
+    const cn = /zh[-_]CN/i.test(v.lang) ? 4 : /^zh/i.test(v.lang) && !/HK|yue/i.test(v.lang) ? 2 : /^zh/i.test(v.lang) ? 1 : -100;
+    return cn + (GOOD_ZH.test(v.name) ? 10 : 0) - (NOVELTY.test(v.name) ? 20 : 0);
+  };
+  return voices.filter((v) => /^zh/i.test(v.lang)).sort((a, b) => score(b) - score(a))[0] || null;
+}
 
 function pickVoice() {
-  const voices = window.speechSynthesis?.getVoices?.() || [];
-  zhVoice = voices.find((v) => /zh[-_]CN/i.test(v.lang)) || voices.find((v) => /^zh/i.test(v.lang)) || null;
+  zhVoice = chooseVoice(window.speechSynthesis?.getVoices?.() || []);
 }
 
 if (typeof window !== 'undefined' && window.speechSynthesis) {
@@ -71,7 +87,7 @@ function ttsSpeak(text, force) {
   u.lang = 'zh-CN';
   if (zhVoice) u.voice = zhVoice;
   u.rate = 1.0;
-  if (force) u.onend = () => { importantUntil = 0; };
+  if (force) u.onend = endImportant;
   window.speechSynthesis.cancel();
   window.speechSynthesis.speak(u);
 }
@@ -83,13 +99,13 @@ function busy() {
 function play(text, force) {
   const k = voiceKey(text);
   const a = getAudio();
-  if (!a || !clips?.has(k)) { ttsSpeak(text, force); return; }
+  if (!a || !clips?.has(k)) { a?.pause(); ttsSpeak(text, force); return; } // 先停掉正在放的录音，免得和朗读同时响
   if (ttsSupported()) window.speechSynthesis.cancel();
   a.pause();
   let fellBack = false; // 播放失败时 error 事件和 play() 的报错可能都会来，只朗读一次
   const fallback = () => { if (!fellBack && a.dataset.key === k) { fellBack = true; ttsSpeak(text, force); } };
   a.dataset.key = k;
-  a.onended = force ? () => { importantUntil = 0; } : null;
+  a.onended = force ? endImportant : null;
   a.onerror = fallback;
   a.src = `${VOICE_DIR}${k}.m4a`;
   const p = a.play();
@@ -106,24 +122,64 @@ export function unlock(text = '开始训练') {
     window.speechSynthesis.speak(u);
   }
   importantUntil = 0; // 解锁用的这一句不算“重要的话”，后面的提示可以正常打断它
+  importantLevel = 0;
+}
+
+// 重要的话 / 安全提醒播完：补播被挡住的普通提示
+function endImportant() {
+  importantUntil = 0;
+  importantLevel = 0;
+  flushPending();
+}
+
+function flushPending() {
+  clearTimeout(pendingTimer);
+  pendingTimer = null;
+  if (!pending) return;
+  const now = Date.now();
+  if (now - pending.at > PENDING_MAX_AGE_MS) { pending = null; return; }
+  if (now < importantUntil && busy()) { schedulePending(); return; }
+  const { text, key } = pending;
+  pending = null;
+  lastSpoken[key] = now;
+  play(text, false);
+}
+
+function schedulePending() {
+  clearTimeout(pendingTimer);
+  pendingTimer = setTimeout(flushPending, Math.max(importantUntil - Date.now(), 0) + 150);
 }
 
 // key 相同的提示在 minGapMs 内不重复播报，避免刷屏。
 // force: 重要的话（停止、很疼的建议），总是立刻打断前一句；
-// 普通提示：只打断普通提示，不打断正在播的重要的话。
-export function speak(text, { key = text, minGapMs = 2500, force = false } = {}) {
+// urgent: 安全提醒的级别（1 慢一点，2 蹲太深 / 超过医生给的角度；true 当 1）：打断同级或更低的，不被更低的打断，仍按 minGapMs 不重复；
+// 普通提示：不打断正在播的重要的话和安全提醒；被挡住的最后一句等它们播完再补播（太久了就不补）。
+export function speak(text, { key = text, minGapMs = 2500, force = false, urgent = 0 } = {}) {
   if (!text || !voiceSupported()) return;
   const now = Date.now();
-  if (!force && now < importantUntil && busy()) return;
+  const level = force ? 3 : Number(urgent) || 0;
+  if (!force && now < importantUntil && busy() && level < importantLevel) {
+    if (!level) { pending = { text, key, at: now }; schedulePending(); }
+    return;
+  }
   if (!force && lastSpoken[key] && now - lastSpoken[key] < minGapMs) return;
   lastSpoken[key] = now;
-  // 按每秒约 4 个字估算播完的时间；ended / onend 不可靠（部分浏览器不触发），所以用估算兜底
-  if (force) importantUntil = now + 1000 + text.length * 250;
-  play(text, force);
+  if (level) {
+    // 按每秒约 4 个字估算播完的时间；ended / onend 不可靠（部分浏览器不触发），所以用估算兜底
+    importantUntil = now + 1000 + text.length * 250;
+    importantLevel = level;
+    schedulePending();
+  } else if (now >= importantUntil || !busy()) {
+    importantLevel = 0;
+  }
+  play(text, level > 0);
 }
 
 export function stopSpeaking() {
   importantUntil = 0;
+  importantLevel = 0;
+  pending = null;
+  clearTimeout(pendingTimer);
   if (audio) audio.pause();
   if (ttsSupported()) window.speechSynthesis.cancel();
 }

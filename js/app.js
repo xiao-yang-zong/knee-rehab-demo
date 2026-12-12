@@ -11,7 +11,7 @@
 
 import { angleDeg } from './angle.js';
 import { createCounter, createSmoother } from './counter.js';
-import { startCamera, stopCamera, startVideoFile, stopVideo, createPoseTracker, pickLeg, VENDOR } from './pose.js';
+import { startCamera, startVideoFile, stopVideo, createPoseTracker, pickLeg, VENDOR } from './pose.js';
 import { prepareModel, onModelProgress, progressText, clearModelCache } from './modelcache.js';
 import { openInBrowserTip } from './env.js';
 import { createGuide, guideAllowed } from './guide.js';
@@ -71,6 +71,7 @@ const app = {
   replacing: false,     // 下一次 hashchange 来自 location.replace
   prepError: '',        // 摄像头出错时留给“动作准备”页显示的提示
   modelFailures: 0,     // 本次打开页面后识别启动连续失败了几次
+  startSeq: 0,          // 第几次开始训练：开始摄像头、开始跟练、结束训练都会加 1；还没启动完的旧流程发现编号变了就自己收尾，不碰新的训练
   course: null,         // 从课程进入训练时：{ id }；从“今天”进入时为 null
   courses: null,        // config/courses.json
   therapists: null,     // config/therapists.json
@@ -666,6 +667,8 @@ function renderPrep(id) {
   ], app.facing, (v) => { app.facing = v; $('#prep-cam-note').hidden = v !== 'environment'; });
   $('#prep-cam-note').hidden = app.facing !== 'environment';
   $('#start-btn').disabled = false;
+  $('#guide-btn').disabled = false;
+  $('#demo-btn').disabled = false;
   $('#start-btn').textContent = app.prepError ? '重试' : '开始';
   $('#status').textContent = app.prepError;
   $('#status').classList.toggle('error', !!app.prepError);
@@ -730,7 +733,16 @@ async function startSession(file = null) {
   const ex = findPlanExercise(app.prepId);
   if (!ex) return;
   const status = $('#status');
-  $('#start-btn').disabled = true;
+  const seq = ++app.startSeq;
+  const stale = () => seq !== app.startSeq; // 用户中途离开或改点了跟练：这次启动作废
+  let stream = null; // 这次启动打开的摄像头；作废时只关自己的，不关新训练的
+  let fileSrc = '';  // 演示模式这次读入的视频地址
+  const release = () => {
+    if (stream) { stream.getTracks().forEach((tr) => tr.stop()); if (video.srcObject === stream) video.srcObject = null; }
+    if (fileSrc && video.src === fileSrc) stopVideo(video);
+  };
+  // 启动期间三个入口都变灰：开始、跟练、演示视频，免得两个启动抢同一个画面
+  ['#start-btn', '#guide-btn', '#demo-btn'].forEach((sel) => { $(sel).disabled = true; });
   if (!file) voice.unlock(ex.prompts.start); // 必须在点击事件里，iPhone 才会出声（演示模式在点按钮时已解锁）
 
   const video = $('#video');
@@ -741,10 +753,12 @@ async function startSession(file = null) {
     if (isFile) {
       status.textContent = '正在读取视频…';
       await startVideoFile(video, file);
+      fileSrc = video.src;
     } else {
       status.textContent = '正在打开摄像头…浏览器会询问是否允许使用摄像头';
-      await openCameraWithTimeout(video, app.facing);
+      stream = await openCameraWithTimeout(video, app.facing, () => !stale());
     }
+    if (stale()) { release(); return; }
     // 前置摄像头像照镜子一样镜像显示；后置摄像头和视频文件按原样显示
     const mirror = !isFile && app.facing === 'user';
     $('#stage').classList.toggle('no-mirror', !mirror);
@@ -795,7 +809,7 @@ async function startSession(file = null) {
     });
     let fileUrls;
     try { fileUrls = await prepareModel({ base: VENDOR }); } finally { off(); }
-    if (app.session !== session) return; // 下载期间用户已经退出
+    if (stale() || app.session !== session) return; // 下载期间用户已经退出
     $('#loading-text').textContent = L.cached;
 
     session.tracker = createPoseTracker(video, (frame) => onFrame(session, frame, canvas), fileUrls);
@@ -817,9 +831,10 @@ async function startSession(file = null) {
     }
   } catch (err) {
     console.error(err);
-    // 启动失败多半是手机慢；连续第 2 次才怀疑本机存的模型文件坏了，删掉重新下载
-    if (err.name === 'ModelStartFailed' && ++app.modelFailures >= 2) { err.cleared = true; app.modelFailures = 0; clearModelCache(); }
+    if (stale() || err.name === 'StaleStart') { release(); return; } // 这次启动已经作废（用户离开或开始了跟练）：只收拾自己，不结束新的训练
     endSession({ save: false });
+    // 启动失败多半是手机慢；连续第 2 次才怀疑本机存的模型文件坏了，删掉重新下载（先结束训练、关掉识别，再清）
+    if (err.name === 'ModelStartFailed' && ++app.modelFailures >= 2) { err.cleared = true; app.modelFailures = 0; clearModelCache(); }
     stopVideo(video);
     app.prepError = cameraErrorText(err);
     if (parseHash().name === 'session') go(`#prep/${ex.id}`, { replace: true });
@@ -828,17 +843,16 @@ async function startSession(file = null) {
 }
 
 // 给 getUserMedia 加超时：用户在权限弹窗上不点、或点了关闭，页面不再一直卡在“正在打开摄像头”
-async function openCameraWithTimeout(video, facing) {
+async function openCameraWithTimeout(video, facing, isCurrent = () => true) {
   let timedOut = false;
-  const opening = startCamera(video, facing);
+  const opening = startCamera(video, facing, () => !timedOut && isCurrent());
   const timer = new Promise((_, rej) => setTimeout(() => {
     timedOut = true;
     const e = new Error('camera timeout');
     e.name = 'CameraTimeout';
     rej(e);
   }, CAMERA_TIMEOUT_MS));
-  // 超时之后摄像头才打开的话，立刻关掉，避免指示灯一直亮着
-  opening.then(() => { if (timedOut) stopCamera(video); }, () => {});
+  // 超时之后摄像头才打开的话：startCamera 会自己关掉（isCurrent 返回 false），不碰画面上别的训练
   return Promise.race([opening, timer]);
 }
 
@@ -938,11 +952,18 @@ function onFrame(session, frame, canvas) {
   showReps(snap.reps);
   setHold(snap.holdProgress);
 
-  if (snap.warn && ex.prompts.warn) showPrompt(ex.prompts.warn, 'warn', 3000);
-  else if (snap.tooFast && ex.prompts.too_fast) showPrompt(ex.prompts.too_fast, 'too_fast', 4000);
+  // 安全提醒优先：播的时候不会被“第 N 次”等普通提示打断
+  // 蹲太深 / 超过医嘱角度（2）比慢一点（1）更要紧：慢一点不会打断它
+  if (snap.warn && ex.prompts.warn) showPrompt(ex.prompts.warn, 'warn', 3000, { urgent: 2 });
+  else if (snap.tooFast && ex.prompts.too_fast) showPrompt(ex.prompts.too_fast, 'too_fast', 4000, { urgent: 1 });
+  if (snap.event === 'rep' || snap.event === 'done') session.lastAutoT = t;
 
   switch (snap.event) {
-    case 'ready': showPrompt(ex.prompts.ready, 'ready', 0); break;
+    case 'ready':
+      // 腿在目标位时点了 +1：放回起始位的这次“准备”不说，免得打断刚播的“第 N 次”
+      if (session.quietReady) { session.quietReady = false; break; }
+      showPrompt(ex.prompts.ready, 'ready', 0);
+      break;
     case 'enter_target': showPrompt(ex.prompts.enter_target, 'enter', 0); break;
     case 'hold_broken':
       session.broken += 1;
@@ -974,6 +995,8 @@ function onPlusOne() {
   const t = (performance.now() - s.t0) / 1000;
   // 防连点：两次 +1 至少隔 1.5 秒（手抖点两下只算一次）
   if (t - (s.lastManualT ?? -Infinity) < 1.5) return;
+  // 摄像头刚数完一次又点了 +1：多半是同一次，不重复记
+  if (t - (s.lastAutoT ?? -Infinity) < 1.5) return;
   s.lastManualT = t;
   const btn = $('#plus-btn');
   btn.disabled = true; // 灰 1.5 秒，让人知道已经点上了
@@ -981,6 +1004,7 @@ function onPlusOne() {
   const snap = s.counter.manual(t);
   if (!snap.event) return;
   s.manual += 1;
+  s.quietReady = s.counter.state === 'WAIT_REST';
   showReps(snap.reps);
   setHold(0);
   if (snap.event === 'done') {
@@ -1006,6 +1030,7 @@ function startGuided() {
   const ex = findPlanExercise(app.prepId);
   if (!ex || !guideAllowed(ex)) return;
   const g = app.copy.guide;
+  endSession({ save: false }); // 让还在打开摄像头的那次启动作废（startSeq 加 1）
   voice.unlock(g.start); // 必须在点击事件里，iPhone 才会出声
   const guide = createGuide(ex);
   const session = {
@@ -1084,10 +1109,11 @@ function checkFrameRate(session, t) {
   note.hidden = !slow;
 }
 
-function showPrompt(text, key, minGapMs) {
+// urgent：安全提醒的级别（1 慢一点，2 蹲太深 / 超过角度），见 voice.speak
+function showPrompt(text, key, minGapMs, { urgent = 0 } = {}) {
   if (!text) return;
   $('#prompt').textContent = text;
-  voice.speak(text, { key, minGapMs });
+  voice.speak(text, { key, minGapMs, urgent });
 }
 
 // 只有要求“保持几秒”的动作才有达标比例；不要求保持的动作（扶椅微蹲）返回 null，不显示
@@ -1124,6 +1150,7 @@ function stopForDiscomfort() {
 
 // save: 是否写入记录；stopped: 是否因不适中止
 function endSession({ save, stopped = false }) {
+  app.startSeq += 1; // 还没启动完的那次作废
   const s = app.session;
   if (!s) return;
   s.finished = true;

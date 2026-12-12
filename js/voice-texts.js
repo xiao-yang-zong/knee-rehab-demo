@@ -25,13 +25,14 @@ function expand(text, repsMax) {
   return Array.from({ length: repsMax }, (_, i) => text.replaceAll('{n}', String(i + 1)));
 }
 
-// exercises：config/exercises.json 的 exercises；copy：config/copy.json；repsMax：config/plan.json 的 repsMax
-export function voiceTexts({ exercises, copy, repsMax }) {
+// exercises：config/exercises.json 的 exercises；copy：config/copy.json；repsMax：config/plan.json 的 repsMax；
+// planCopy：config/plan.json 的 copy（医嘱护栏 applyGuard 会把 guardWarn 塞进动作的 prompts.warn，不在 exercises.json 里）
+export function voiceTexts({ exercises, copy, repsMax, planCopy = {} }) {
   const out = new Set();
   const add = (t) => expand(t, repsMax).forEach((x) => out.add(x));
   (exercises || []).forEach((ex) => Object.values(ex.prompts || {}).forEach(add));
   [copy.stopMessage, copy.lostMessage, copy.lostMessageAnkle, copy.lostDuringHold, copy.interference,
-    copy.soundTest, copy.guide?.start, copy.guide?.rep, copy.guide?.done].forEach(add);
+    copy.soundTest, copy.guide?.start, copy.guide?.rep, copy.guide?.done, planCopy.guardWarn].forEach(add);
   (copy.painAfterOptions || []).forEach((o) => add(o.advice));
   return [...out];
 }

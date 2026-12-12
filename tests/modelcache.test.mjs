@@ -63,3 +63,33 @@ test('拿到网页（Wi-Fi 登录页）或大小不对的文件：算失败，�
     globalThis.fetch = realFetch;
   }
 });
+
+test('下载失败时释放这次已经生成的 blob 地址；清缓存时释放上一次的地址（不占手机内存）', async () => {
+  const { clearModelCache, prepareModel, modelFiles } = await import('../js/modelcache.js');
+  const realFetch = globalThis.fetch;
+  const realRevoke = URL.revokeObjectURL;
+  const revoked = [];
+  URL.revokeObjectURL = (u) => { revoked.push(u); realRevoke(u); };
+  try {
+    await clearModelCache();
+    const files = modelFiles();
+    const sizeOf = (url) => files.find((f) => url.endsWith(f.name)).size;
+    const bad = files[files.length - 1].name;
+    // 最后一个文件稍后才失败：前面的文件已经生成了地址
+    globalThis.fetch = (url) => (url.endsWith(bad)
+      ? new Promise((_, rej) => setTimeout(() => rej(new Error('net')), 30))
+      : Promise.resolve(new Response(new Uint8Array(sizeOf(url)))));
+    revoked.length = 0;
+    await assert.rejects(prepareModel({ base: 'r/' }), /net/);
+    assert.equal(revoked.length, files.length - 1);
+
+    globalThis.fetch = (url) => Promise.resolve(new Response(new Uint8Array(sizeOf(url))));
+    const urls = await prepareModel({ base: 'r/' });
+    revoked.length = 0;
+    await clearModelCache();
+    assert.deepEqual(revoked.sort(), [...urls.values()].sort());
+  } finally {
+    globalThis.fetch = realFetch;
+    URL.revokeObjectURL = realRevoke;
+  }
+});

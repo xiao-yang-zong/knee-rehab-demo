@@ -4,7 +4,7 @@
 // 纯函数（输入时间，输出该说哪句话），测试见 tests/guide.test.mjs。
 
 // 一次动作的时间线（秒）：开始做（moveSec）→ 保持（ex.holdSec，没有就跳过）→ 回到起始（returnSec）→ 记一次 → 歇一下（restSec）
-export const GUIDE_TIMING = { startSec: 4, moveSec: 3, returnSec: 3, restSec: 2 };
+export const GUIDE_TIMING = { startSec: 6, moveSec: 3, returnSec: 3, restSec: 2 };
 
 // 有安全提醒（蹲太深、超过医生给的屈膝上限）的动作不提供跟练：不开摄像头就没法提醒，安全侧不放宽。
 // ex 要用计划里的那份（医嘱护栏会给动作加上 warn，见 plan.js 的 applyGuard）。
