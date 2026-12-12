@@ -21,9 +21,21 @@ let pending = null;     // 被安全提醒挡住的最后一句普通提示（�
 let pendingTimer = null;
 const PENDING_MAX_AGE_MS = 6000; // 挡住太久的提示已经不合时宜，不再补播
 
+// 朗读兜底时选哪个中文声音。苹果设备（Mac、iPhone）的中文列表排在最前面的是 Eddy、Grandpa、Rocko 这类
+// 趣味 / 低质量声音（男声、机器味重、断断续续），以前直接取第一个，所以兜底朗读很难听。
+// 现在优先选自然的普通话声音（婷婷等），趣味声音放到最后；都没有才用别的中文声音。
+const GOOD_ZH = /tingting|婷婷|lili|莉莉|yu-?shu|语舒|xiaoxiao|晓晓|xiaoyi|晓伊|yunxi|huihui|慧慧|yaoyao|kangkang|google\s*普通话|普通话/i;
+const NOVELTY = /eddy|flo\b|grandma|grandpa|reed|rocko|sandy|shelley|bad news|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|albert|bahh|junior|ralph|fred|kathy/i;
+export function chooseVoice(voices = []) {
+  const score = (v) => {
+    const cn = /zh[-_]CN/i.test(v.lang) ? 4 : /^zh/i.test(v.lang) && !/HK|yue/i.test(v.lang) ? 2 : /^zh/i.test(v.lang) ? 1 : -100;
+    return cn + (GOOD_ZH.test(v.name) ? 10 : 0) - (NOVELTY.test(v.name) ? 20 : 0);
+  };
+  return voices.filter((v) => /^zh/i.test(v.lang)).sort((a, b) => score(b) - score(a))[0] || null;
+}
+
 function pickVoice() {
-  const voices = window.speechSynthesis?.getVoices?.() || [];
-  zhVoice = voices.find((v) => /zh[-_]CN/i.test(v.lang)) || voices.find((v) => /^zh/i.test(v.lang)) || null;
+  zhVoice = chooseVoice(window.speechSynthesis?.getVoices?.() || []);
 }
 
 if (typeof window !== 'undefined' && window.speechSynthesis) {

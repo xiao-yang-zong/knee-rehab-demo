@@ -108,3 +108,15 @@ test('被安全提醒挡住的动作提示（如“可以慢慢放下了”）�
   await new Promise((r) => setTimeout(r, 50));
   assert.equal(log.length, before);
 });
+
+test('朗读兜底选自然的普通话声音（婷婷），不选苹果设备上排在前面的 Eddy、Grandpa 等趣味声音', async () => {
+  const { chooseVoice } = await import('../js/voice.js');
+  const v = (name, lang) => ({ name, lang });
+  const apple = [v('Eddy (Chinese (China mainland))', 'zh-CN'), v('Grandpa (Chinese (China mainland))', 'zh-CN'),
+    v('Meijia', 'zh-TW'), v('Rocko (Chinese (China mainland))', 'zh-CN'), v('Tingting', 'zh-CN'), v('Samantha', 'en-US')];
+  assert.equal(chooseVoice(apple).name, 'Tingting');
+  assert.equal(chooseVoice([v('Eddy (Chinese (China mainland))', 'zh-CN'), v('Meijia', 'zh-TW')]).name, 'Meijia');
+  assert.equal(chooseVoice([v('Google 普通话（中国大陆）', 'zh-CN'), v('Sinji', 'zh-HK')]).name, 'Google 普通话（中国大陆）');
+  assert.equal(chooseVoice([v('Eddy (Chinese (China mainland))', 'zh-CN')]).name, 'Eddy (Chinese (China mainland))', '只有它时总比不出声好');
+  assert.equal(chooseVoice([v('Samantha', 'en-US')]), null);
+});
