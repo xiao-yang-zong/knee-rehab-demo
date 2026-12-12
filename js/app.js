@@ -11,7 +11,7 @@
 
 import { angleDeg } from './angle.js';
 import { createCounter, createSmoother } from './counter.js';
-import { startCamera, stopCamera, startVideoFile, stopVideo, createPoseTracker, pickLeg, VENDOR } from './pose.js';
+import { startCamera, startVideoFile, stopVideo, createPoseTracker, pickLeg, VENDOR } from './pose.js';
 import { prepareModel, onModelProgress, progressText, clearModelCache } from './modelcache.js';
 import { openInBrowserTip } from './env.js';
 import { createGuide, guideAllowed } from './guide.js';
@@ -668,6 +668,7 @@ function renderPrep(id) {
   $('#prep-cam-note').hidden = app.facing !== 'environment';
   $('#start-btn').disabled = false;
   $('#guide-btn').disabled = false;
+  $('#demo-btn').disabled = false;
   $('#start-btn').textContent = app.prepError ? '重试' : '开始';
   $('#status').textContent = app.prepError;
   $('#status').classList.toggle('error', !!app.prepError);
@@ -735,11 +736,13 @@ async function startSession(file = null) {
   const seq = ++app.startSeq;
   const stale = () => seq !== app.startSeq; // 用户中途离开或改点了跟练：这次启动作废
   let stream = null; // 这次启动打开的摄像头；作废时只关自己的，不关新训练的
+  let fileSrc = '';  // 演示模式这次读入的视频地址
   const release = () => {
     if (stream) { stream.getTracks().forEach((tr) => tr.stop()); if (video.srcObject === stream) video.srcObject = null; }
+    if (fileSrc && video.src === fileSrc) stopVideo(video);
   };
-  $('#start-btn').disabled = true;
-  $('#guide-btn').disabled = true; // 摄像头打开期间不能再点跟练，免得两边同时开始
+  // 启动期间三个入口都变灰：开始、跟练、演示视频，免得两个启动抢同一个画面
+  ['#start-btn', '#guide-btn', '#demo-btn'].forEach((sel) => { $(sel).disabled = true; });
   if (!file) voice.unlock(ex.prompts.start); // 必须在点击事件里，iPhone 才会出声（演示模式在点按钮时已解锁）
 
   const video = $('#video');
@@ -750,9 +753,10 @@ async function startSession(file = null) {
     if (isFile) {
       status.textContent = '正在读取视频…';
       await startVideoFile(video, file);
+      fileSrc = video.src;
     } else {
       status.textContent = '正在打开摄像头…浏览器会询问是否允许使用摄像头';
-      stream = await openCameraWithTimeout(video, app.facing);
+      stream = await openCameraWithTimeout(video, app.facing, () => !stale());
     }
     if (stale()) { release(); return; }
     // 前置摄像头像照镜子一样镜像显示；后置摄像头和视频文件按原样显示
@@ -827,7 +831,7 @@ async function startSession(file = null) {
     }
   } catch (err) {
     console.error(err);
-    if (stale()) { release(); return; } // 这次启动已经作废（用户离开或开始了跟练）：只收拾自己，不结束新的训练
+    if (stale() || err.name === 'StaleStart') { release(); return; } // 这次启动已经作废（用户离开或开始了跟练）：只收拾自己，不结束新的训练
     endSession({ save: false });
     // 启动失败多半是手机慢；连续第 2 次才怀疑本机存的模型文件坏了，删掉重新下载（先结束训练、关掉识别，再清）
     if (err.name === 'ModelStartFailed' && ++app.modelFailures >= 2) { err.cleared = true; app.modelFailures = 0; clearModelCache(); }
@@ -839,17 +843,16 @@ async function startSession(file = null) {
 }
 
 // 给 getUserMedia 加超时：用户在权限弹窗上不点、或点了关闭，页面不再一直卡在“正在打开摄像头”
-async function openCameraWithTimeout(video, facing) {
+async function openCameraWithTimeout(video, facing, isCurrent = () => true) {
   let timedOut = false;
-  const opening = startCamera(video, facing);
+  const opening = startCamera(video, facing, () => !timedOut && isCurrent());
   const timer = new Promise((_, rej) => setTimeout(() => {
     timedOut = true;
     const e = new Error('camera timeout');
     e.name = 'CameraTimeout';
     rej(e);
   }, CAMERA_TIMEOUT_MS));
-  // 超时之后摄像头才打开的话，立刻关掉，避免指示灯一直亮着
-  opening.then(() => { if (timedOut) stopCamera(video); }, () => {});
+  // 超时之后摄像头才打开的话：startCamera 会自己关掉（isCurrent 返回 false），不碰画面上别的训练
   return Promise.race([opening, timer]);
 }
 
@@ -950,8 +953,9 @@ function onFrame(session, frame, canvas) {
   setHold(snap.holdProgress);
 
   // 安全提醒优先：播的时候不会被“第 N 次”等普通提示打断
-  if (snap.warn && ex.prompts.warn) showPrompt(ex.prompts.warn, 'warn', 3000, { urgent: true });
-  else if (snap.tooFast && ex.prompts.too_fast) showPrompt(ex.prompts.too_fast, 'too_fast', 4000, { urgent: true });
+  // 蹲太深 / 超过医嘱角度（2）比慢一点（1）更要紧：慢一点不会打断它
+  if (snap.warn && ex.prompts.warn) showPrompt(ex.prompts.warn, 'warn', 3000, { urgent: 2 });
+  else if (snap.tooFast && ex.prompts.too_fast) showPrompt(ex.prompts.too_fast, 'too_fast', 4000, { urgent: 1 });
   if (snap.event === 'rep' || snap.event === 'done') session.lastAutoT = t;
 
   switch (snap.event) {
@@ -1105,8 +1109,8 @@ function checkFrameRate(session, t) {
   note.hidden = !slow;
 }
 
-// urgent：安全提醒，见 voice.speak
-function showPrompt(text, key, minGapMs, { urgent = false } = {}) {
+// urgent：安全提醒的级别（1 慢一点，2 蹲太深 / 超过角度），见 voice.speak
+function showPrompt(text, key, minGapMs, { urgent = 0 } = {}) {
   if (!text) return;
   $('#prompt').textContent = text;
   voice.speak(text, { key, minGapMs, urgent });

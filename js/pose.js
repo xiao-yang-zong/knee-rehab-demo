@@ -36,7 +36,9 @@ export function pickLeg(landmarks, side = 'auto', joint = 'knee') {
 }
 
 // facing: 'user' 前置（默认，画面镜像显示）| 'environment' 后置。用 ideal，只有一个摄像头的设备（电脑）会自动用那一个。
-export async function startCamera(video, facing = 'user') {
+// isCurrent：拿到摄像头后、接到画面上之前再问一次“这次启动还算数吗”。不算数（用户已经离开、超时或开始了别的训练）
+// 就关掉刚拿到的摄像头、不碰画面，报 StaleStart，免得盖掉新训练的画面。
+export async function startCamera(video, facing = 'user', isCurrent = () => true) {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new Error('当前浏览器不支持摄像头。请用 HTTPS 链接，并在 Safari 或 Chrome 中打开。');
   }
@@ -44,6 +46,12 @@ export async function startCamera(video, facing = 'user') {
     video: { facingMode: { ideal: facing }, width: { ideal: 640 }, height: { ideal: 480 } },
     audio: false,
   });
+  if (!isCurrent()) {
+    stream.getTracks().forEach((t) => t.stop());
+    const e = new Error('stale camera start');
+    e.name = 'StaleStart';
+    throw e;
+  }
   video.srcObject = stream;
   video.setAttribute('playsinline', '');
   video.muted = true;

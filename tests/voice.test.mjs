@@ -38,8 +38,9 @@ test('医嘱角度上限的提醒（plan.json 的 guardWarn，运行时才加进
 // 用假的 Audio 和朗读功能测播放逻辑（node 里没有浏览器）
 async function voiceWithFakes({ clipKeys = [] } = {}) {
   const log = [];
+  const audios = [];
   class FakeAudio {
-    constructor() { this.paused = true; this.ended = false; this.dataset = {}; }
+    constructor() { this.paused = true; this.ended = false; this.dataset = {}; audios.push(this); }
     setAttribute() {}
     play() { this.paused = false; log.push(`play:${this.src}`); return Promise.resolve(); }
     pause() { if (!this.paused) log.push('pause'); this.paused = true; }
@@ -56,7 +57,7 @@ async function voiceWithFakes({ clipKeys = [] } = {}) {
   globalThis.fetch = async () => new Response(JSON.stringify(Object.fromEntries(clipKeys.map((k) => [k, k]))));
   const voice = await import(`../js/voice.js?fake=${Math.random()}`);
   await voice.loadClips();
-  return { voice, log };
+  return { voice, log, audios };
 }
 
 test('安全提醒（urgent）播的时候，普通提示不打断；同一句安全提醒仍按间隔不重复', async () => {
@@ -73,4 +74,37 @@ test('没有录音、改用朗读时，先停掉正在放的录音，不会两�
   voice.speak('准备好', { minGapMs: 0 });
   voice.speak('这句没有录音', { minGapMs: 0, force: true });
   assert.deepEqual(log, [`play:assets/voice/${voiceKey('准备好')}.m4a`, 'pause', 'tts:这句没有录音']);
+});
+
+test('“慢一点”（级别 1）不打断正在播的“蹲太深”（级别 2）；反过来可以打断', async () => {
+  const deep = '蹲太深了，浅一点';
+  const slow = '慢一点';
+  const { voice, log } = await voiceWithFakes({ clipKeys: [voiceKey(deep), voiceKey(slow)] });
+  voice.speak(deep, { key: 'warn', minGapMs: 3000, urgent: 2 });
+  voice.speak(slow, { key: 'too_fast', minGapMs: 4000, urgent: 1 });
+  assert.deepEqual(log.filter((l) => l.startsWith('play')), [`play:assets/voice/${voiceKey(deep)}.m4a`]);
+  voice.stopSpeaking();
+  voice.speak(slow, { key: 'too_fast2', minGapMs: 0, urgent: 1 });
+  voice.speak(deep, { key: 'warn2', minGapMs: 0, urgent: 2 });
+  assert.equal(log.filter((l) => l.startsWith('play')).at(-1), `play:assets/voice/${voiceKey(deep)}.m4a`);
+  voice.stopSpeaking();
+});
+
+test('被安全提醒挡住的动作提示（如“可以慢慢放下了”），安全提醒播完后补播；退出训练就不补', async () => {
+  const deep = '蹲太深了，浅一点';
+  const held = '很好，慢慢站起来';
+  const { voice, log, audios } = await voiceWithFakes({ clipKeys: [voiceKey(deep), voiceKey(held)] });
+  voice.speak(deep, { key: 'warn', minGapMs: 3000, urgent: 2 });
+  voice.speak(held, { key: 'held', minGapMs: 0 });
+  assert.ok(!log.includes(`play:assets/voice/${voiceKey(held)}.m4a`), '安全提醒播的时候不打断');
+  audios[0].paused = true; audios[0].ended = true;
+  audios[0].onended(); // 安全提醒播完
+  assert.equal(log.at(-1), `play:assets/voice/${voiceKey(held)}.m4a`);
+
+  voice.speak(deep, { key: 'warn3', minGapMs: 0, urgent: 2 });
+  voice.speak(held, { key: 'held3', minGapMs: 0 });
+  voice.stopSpeaking(); // 退出训练
+  const before = log.length;
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(log.length, before);
 });
