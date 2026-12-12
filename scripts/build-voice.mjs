@@ -17,6 +17,7 @@ const texts = voiceTexts({
   exercises: read('config/exercises.json').exercises,
   copy: read('config/copy.json'),
   repsMax: read('config/plan.json').repsMax,
+  planCopy: read('config/plan.json').copy,
 });
 
 const dir = join(root, 'assets/voice');

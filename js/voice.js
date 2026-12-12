@@ -83,7 +83,7 @@ function busy() {
 function play(text, force) {
   const k = voiceKey(text);
   const a = getAudio();
-  if (!a || !clips?.has(k)) { ttsSpeak(text, force); return; }
+  if (!a || !clips?.has(k)) { a?.pause(); ttsSpeak(text, force); return; } // 先停掉正在放的录音，免得和朗读同时响
   if (ttsSupported()) window.speechSynthesis.cancel();
   a.pause();
   let fellBack = false; // 播放失败时 error 事件和 play() 的报错可能都会来，只朗读一次
@@ -110,16 +110,18 @@ export function unlock(text = '开始训练') {
 
 // key 相同的提示在 minGapMs 内不重复播报，避免刷屏。
 // force: 重要的话（停止、很疼的建议），总是立刻打断前一句；
-// 普通提示：只打断普通提示，不打断正在播的重要的话。
-export function speak(text, { key = text, minGapMs = 2500, force = false } = {}) {
+// urgent: 安全提醒（蹲太深、慢一点、超过医生给的角度），打断前一句、播的时候不被普通提示打断，但仍按 minGapMs 不重复；
+// 普通提示：只打断普通提示，不打断正在播的重要的话和安全提醒。
+export function speak(text, { key = text, minGapMs = 2500, force = false, urgent = false } = {}) {
   if (!text || !voiceSupported()) return;
   const now = Date.now();
-  if (!force && now < importantUntil && busy()) return;
+  const priority = force || urgent;
+  if (!priority && now < importantUntil && busy()) return;
   if (!force && lastSpoken[key] && now - lastSpoken[key] < minGapMs) return;
   lastSpoken[key] = now;
   // 按每秒约 4 个字估算播完的时间；ended / onend 不可靠（部分浏览器不触发），所以用估算兜底
-  if (force) importantUntil = now + 1000 + text.length * 250;
-  play(text, force);
+  if (priority) importantUntil = now + 1000 + text.length * 250;
+  play(text, priority);
 }
 
 export function stopSpeaking() {
