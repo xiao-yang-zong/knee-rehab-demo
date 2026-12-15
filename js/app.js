@@ -23,6 +23,7 @@ import { weekSummary, summaryText, buildReport } from './summary.js';
 import { buildPlan, normalizeProfile, splitPart, partOf, jointOf } from './plan.js';
 import { demoSVG, pauseIfReducedMotion } from './demo.js';
 import { createBoneCheck } from './bones.js';
+import * as testmode from './testmode.js'; // 准确率测试模式，网址加 ?test=1 才出现
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -799,6 +800,7 @@ async function startSession(file = null) {
     $('#session-loading').hidden = false;
     $('#loading-text').textContent = app.copy.loadingModel.cached;
     status.textContent = '';
+    testmode.begin(session); // 测试模式：接管计数器做记录（不开测试模式时什么都不做）
     go('#session');
 
     // 先准备模型文件（本机有就直接用，没有就下载并显示进度），再启动识别
@@ -1155,6 +1157,7 @@ function endSession({ save, stopped = false }) {
   if (!s) return;
   s.finished = true;
   app.session = null;
+  testmode.end(s, { save, stopped });
   if (s.tracker) s.tracker.close();
   if (s.timer) clearInterval(s.timer);
   s.wakeLock?.release?.().catch?.(() => {});
@@ -1167,6 +1170,7 @@ function endSession({ save, stopped = false }) {
     exerciseName: s.ex.name,
     reps: s.counter.reps,
     target: s.ex.reps,
+    accuracyTest: s.accuracyTest,
     hitRate: hitRateOf(s),
     painBefore: app.painBefore,
     best: sessionBest(s),
@@ -1711,6 +1715,7 @@ async function init() {
     return;
   }
   bindEvents();
+  testmode.init({ exercises: app.exercises });
   route();
 }
 
