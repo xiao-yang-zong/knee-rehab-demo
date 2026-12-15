@@ -1170,6 +1170,7 @@ function endSession({ save, stopped = false }) {
     exerciseName: s.ex.name,
     reps: s.counter.reps,
     target: s.ex.reps,
+    accuracyTest: s.accuracyTest,
     hitRate: hitRateOf(s),
     painBefore: app.painBefore,
     best: sessionBest(s),

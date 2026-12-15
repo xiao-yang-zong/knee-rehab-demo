@@ -1,6 +1,7 @@
 // 准确率测试模式：?test=1 才出现入口；填条件 → 做一组（人工点按 + 自动计数）→ 汇总 → 导出 CSV。
 // 用法：node tests/e2e/testmode.cjs http://127.0.0.1:8092 /tmp/shots tests/e2e/fakepose.js
 const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
 const fs = require('fs');
 const [,, BASE, OUT, FAKE] = process.argv;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -54,6 +55,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await page.waitForSelector('[data-screen="session"]:not([hidden])');
     R[`${scheme}_chipHiddenInSession`] = await page.$eval('#tm-chip', (c) => c.hidden);
     R[`${scheme}_target`] = await page.textContent('#hud-target');
+    assert.equal(await page.isVisible('#plus-btn'), false);
     // 假姿态每 3.2 秒一次；做满 3 次后不应自动结束
     for (let i = 0; i < 4; i++) { await sleep(3200); await page.click('#tm-ok'); }
     await page.click('#tm-bad');
@@ -65,6 +67,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await page.click('#finish-btn');
     await page.waitForSelector('[data-screen="after"]:not([hidden])');
     R[`${scheme}_after`] = await page.textContent('#after-summary');
+    assert.equal(R[`${scheme}_target`], '3');
+    assert.match(R[`${scheme}_after`], /\/ 3 次/);
+    const record = await page.evaluate(async () => (await import('/js/storage.js')).getRecords().at(-1));
+    assert.equal(record.target, 3);
+    assert.ok(R[`${scheme}_after`].includes(`${record.reps} / 3 次`));
     await page.click('#tm-chip');
     await page.waitForSelector('#tm-panel:not([hidden])');
     await shot('05-panel-result');

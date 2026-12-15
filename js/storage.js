@@ -44,7 +44,8 @@ export function normalizeRecords(list) {
       const target = num(r.target, 0, 100) ?? 0;
       return {
         ...r,
-        reps: num(r.reps, 0, Math.max(target, 0)) ?? 0,
+        // 准确率测试由测试员结束，实际计数可以超过目标。
+        reps: num(r.reps, 0, r.accuracyTest === true ? 9999 : target) ?? 0,
         target,
         hitRate: num(r.hitRate, 0, 1),
         painBefore: num(r.painBefore, 0, 10),

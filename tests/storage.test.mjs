@@ -24,6 +24,14 @@ test('缺省的可选字段保持为空，不编造数据', () => {
   assert.equal(r.stopped, false);
 });
 
+test('同样做了 4 次，目标 3 次时仅准确率测试保留超出的次数', () => {
+  const record = { date: '2026-10-28T10:00:00Z', reps: 4, target: 3 };
+  const [normal, trial] = normalizeRecords([record, { ...record, accuracyTest: true }]);
+  assert.equal(normal.reps, 3);
+  assert.equal(trial.reps, 4);
+  assert.equal(trial.target, 3);
+});
+
 test('存储里不是数组时返回空列表', () => {
   assert.deepEqual(normalizeRecords({ a: 1 }), []);
 });

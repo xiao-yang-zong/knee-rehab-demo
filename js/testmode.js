@@ -68,6 +68,9 @@ function saveTrials() {
 
 export function begin(session) {
   if (!enabled) return;
+  // 结算和历史记录都读取本组动作，不能改动共享的训练计划。
+  session.ex = { ...session.ex, reps: state.reps };
+  session.accuracyTest = true;
   const { ex } = session;
   const real = createCounter({ ...ex, reps: 9999 }); // 不在做满次数时自动结束，由测试员结束
   const rec = createTrial({
@@ -78,7 +81,7 @@ export function begin(session) {
     side: session.side,
     facing: session.source === 'video' ? 'video' : (session.mirror ? 'front' : 'back'),
     source: session.source,
-    targetReps: state.reps,
+    targetReps: ex.reps,
     counting: real.zones.counting,
     dir: real.zones.dir,
     version: VERSION,
@@ -103,7 +106,7 @@ export function begin(session) {
   };
   state.active = { session, rec };
   const target = $('#hud-target');
-  if (target) target.textContent = state.reps;
+  if (target) target.textContent = ex.reps;
   showPad(true);
   refreshPad();
 }
@@ -374,6 +377,9 @@ export function init({ exercises }) {
   if (!Array.isArray(state.trials)) state.trials = [];
   state.conditions = read(localStorage, KEYS.conditions, {}) || {};
   state.reps = read(localStorage, KEYS.reps, DEFAULT_REPS) || DEFAULT_REPS;
+  // 测试员用独立面板标注，普通训练的补记不能混入自动计数。
+  $('#plus-btn').hidden = true;
+  $('#plus-note').hidden = true;
   injectStyle();
   buildPad();
   buildChip();
