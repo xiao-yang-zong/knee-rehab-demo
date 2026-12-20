@@ -771,9 +771,9 @@ html[data-nav="fade"]::view-transition-new(root) { animation: .22s ease both vt-
 .angle-tile strong { display: block; font-size: 32px; line-height: 1.2; font-weight: 800; color: var(--gold); font-variant-numeric: tabular-nums; }
 .angle-tile small { display: block; font-size: 15px; font-weight: 700; color: var(--mint); }
 .session .hud-bottom { position: relative; inset: auto; display: flex; flex-direction: column; gap: 10px; align-items: stretch; max-width: none; margin: 0; }
-/* 停止键贴底：内容超出一屏时也不会被挤出去 */
-.session .btn.stop { position: sticky; bottom: 0; z-index: 3; box-shadow: 0 -10px 24px rgba(13, 39, 48, 0.85); }
-.session.guided .btn.stop { box-shadow: 0 -10px 24px color-mix(in srgb, var(--bg) 90%, transparent); }
+/* 停止键贴底：是训练页（滚动容器）的直属子元素，内容超出一屏时也始终看得到 */
+.stop-dock { position: sticky; bottom: 0; z-index: 3; display: flex; flex-direction: column; gap: 8px; padding-top: 6px; background: #0d2730; box-shadow: 0 -12px 16px #0d2730; }
+.session.guided .stop-dock { background: var(--bg); box-shadow: 0 -12px 16px var(--bg); }
 .hold-box { padding: 12px 16px; border-radius: 20px; background: rgba(0, 0, 0, 0.25); }
 .hold-left { margin: 0 0 8px; font-size: 30px; line-height: 1.1; font-weight: 800; color: var(--mint); }
 .hold-left.idle { font-size: 20px; color: #a9c6cc; padding: 5px 0 4px; }
@@ -785,7 +785,7 @@ html[data-nav="fade"]::view-transition-new(root) { animation: .22s ease both vt-
 .session .prompt.alert { background: var(--gold); color: #2b1d00; }
 .session .prompt.danger { background: var(--stop); color: #fff; }
 .session .btn.stop { min-height: 62px; font-size: 22px; font-weight: 800; border-radius: 20px; background: var(--stop); }
-.stop-note { margin: -4px 0 0; text-align: center; font-size: 14px; color: #cfe3e6; }
+.stop-note { margin: 0; text-align: center; font-size: 14px; color: #cfe3e6; }
 
 /* 跟着语音做：浅色，没有摄像头画面和角度 */
 .session.guided { background: var(--bg); color: var(--label); }

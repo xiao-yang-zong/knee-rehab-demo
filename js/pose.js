@@ -52,10 +52,25 @@ export async function startCamera(video, facing = 'user', isCurrent = () => true
     e.name = 'StaleStart';
     throw e;
   }
+  const drop = () => {
+    stream.getTracks().forEach((t) => t.stop());
+    if (video.srcObject === stream) video.srcObject = null;
+  };
   video.srcObject = stream;
   video.setAttribute('playsinline', '');
   video.muted = true;
-  await video.play();
+  try {
+    await video.play();
+  } catch (err) {
+    drop();
+    throw err;
+  }
+  if (!isCurrent()) { // 等待播放期间用户取消了（例如关掉了“摆手机”）
+    drop();
+    const e = new Error('stale camera start');
+    e.name = 'StaleStart';
+    throw e;
+  }
   return stream;
 }
 

@@ -671,8 +671,9 @@ function renderPrep(id) {
   $('#prep-camera').textContent = ex.camera;
   // 摆放距离按动作写（踝泵近一些），从 exercises.json 的 camera 说明里取
   const dist = ex.camera?.match(/(\d+(?:\.\d+)?–\d+(?:\.\d+)?) ?米/)?.[1];
-  $$('.prep-distance').forEach((el) => { el.textContent = dist ? `${dist} 米` : '1.5–2 米'; });
-  $('#place-distance').textContent = dist ? `${dist} 米` : '';
+  const distText = `${dist || '1.5–2'} 米`;
+  $$('.prep-distance').forEach((el) => { el.textContent = distText; });
+  $('#place-distance').textContent = distText;
   $('#prep-caution').textContent = ex.caution || '';
   $('#prep-angle-note').textContent = app.copy.angleNote || '';
   const side = app.side || app.profile?.side || 'auto';
@@ -1183,6 +1184,15 @@ function checkFrameRate(session, t) {
 // urgent：安全提醒的级别（1 慢一点，2 蹲太深 / 超过角度），见 voice.speak
 // 提示条的颜色：安全提醒（蹲太深、太快）红色，看不到腿 / 认错 / 保持中断 橙色，其余正常
 const PROMPT_TONE = { warn: 'danger', too_fast: 'danger', lost: 'alert', broken: 'alert', interference: 'alert' };
+// 保护期结束：补显被挡住的普通提示（训练已结束或又来了新的安全提示就不补）
+function flushPendingPrompt() {
+  const p = pendingPrompt;
+  pendingPrompt = null;
+  if (!p || !app.session || performance.now() < safetyTextUntil) return;
+  $('#prompt').textContent = p.text;
+  setPromptTone(PROMPT_TONE[p.key] || '');
+}
+
 function setPromptTone(tone) {
   if (!tone) safetyTextUntil = 0;
   const el = $('#prompt');
@@ -1191,11 +1201,21 @@ function setPromptTone(tone) {
 }
 
 let safetyTextUntil = 0;
+let pendingPrompt = null; // 安全提示保护期里被挡住的最新一条普通提示
+let pendingTimer = null;
 function showPrompt(text, key, minGapMs, { urgent = 0 } = {}) {
   if (!text) return;
   const now = performance.now();
-  if (urgent > 0) safetyTextUntil = now + 2500;
-  else if (now < safetyTextUntil) { voice.speak(text, { key, minGapMs, urgent }); return; }
+  if (urgent > 0) {
+    safetyTextUntil = now + 2500;
+    pendingPrompt = null;
+  } else if (now < safetyTextUntil) {
+    voice.speak(text, { key, minGapMs, urgent });
+    pendingPrompt = { text, key };
+    clearTimeout(pendingTimer);
+    pendingTimer = setTimeout(flushPendingPrompt, safetyTextUntil - now + 20);
+    return;
+  }
   $('#prompt').textContent = text;
   setPromptTone(PROMPT_TONE[key] || '');
   voice.speak(text, { key, minGapMs, urgent });
