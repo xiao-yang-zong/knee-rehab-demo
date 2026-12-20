@@ -20,6 +20,7 @@ const [,, BASE, OUT] = process.argv;
   await p.waitForSelector('#check-layer.open'); await p.click('#check-go');
   await p.waitForSelector('[data-screen="prep"]:not([hidden])');
   const t1 = Date.now();
+  await p.click('#camera-btn'); await p.waitForSelector('#place-layer.open');
   await p.click('#start-btn');
   await p.waitForSelector('[data-screen="session"]:not([hidden])', { timeout: 20000 });
   await p.waitForSelector('#session-loading', { state: 'hidden', timeout: 60000 });

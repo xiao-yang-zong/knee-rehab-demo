@@ -58,6 +58,8 @@ const MODE = { seated_knee_extension: 'ext', seated_heel_slide: 'heel', chair_mi
     const hash = await page.evaluate(() => location.hash);
     const id = hash.split('/')[1];
     await page.evaluate((m) => { window.__FAKE_MODE = m; }, MODE[id]);
+    await page.click('#camera-btn');
+    await page.waitForSelector('#place-layer.open');
     await page.click('#start-btn');
     await page.waitForSelector('[data-screen="session"]:not([hidden])');
     await sleep(2500);
