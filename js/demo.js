@@ -95,16 +95,17 @@ const SCENES = {
   },
   // 坐姿足跟滑动：脚跟贴着地面前后滑，膝盖随之弯、伸（大腿跟着微微抬落）
   seated_heel_slide() {
-    const ankleY = 124;
+    const ankleY = 125; // 脚跟下缘正好压在地面上
     const pose = ({ ax }) => {
       const ankle = [ax, ankleY];
       const knee = joint(HIP, ankle, THIGH, SHIN, -1);
-      return { ...SEATED_TOP, leg: pts(HIP, knee, ankle, at(ankle, 8, FOOT)) };
+      return { ...SEATED_TOP, leg: pts(HIP, knee, ankle, at(ankle, 2, FOOT)) };
     };
-    const fwd = { ax: 145 };
-    const back = { ax: 117 };
+    // 起始膝角约 128°（说明：起始 ≥115°），收回到膝角约 90°（说明：弯到大腿和小腿成直角）
+    const fwd = { ax: 141.5 };
+    const back = { ax: 123 };
     return `${FLOOR(130)}${STOOL}
-      <path class="path" d="M150 136 L119 136"/><path class="path-head" d="M124 133 L119 136 L124 139"/>
+      <path class="path" d="M146 135 L125 135"/><path class="path-head" d="M130 132 L125 135 L130 138"/>
       ${figure(sample([fwd, fwd, back, back, fwd, fwd], [0, 0.18, 0.45, 0.75, 0.95, 1], pose), 6)}`;
   },
   // 踝泵：长坐在床上，腿伸直，只动脚尖（勾 → 保持 → 绷）；脚跟压在床面上，脚尖不穿床
@@ -123,17 +124,17 @@ const SCENES = {
       <path class="path" d="${arc(ankle, 17, -12, -105)}"/>
       ${figure(sample([rest, up, up, down, rest, rest], [0, 0.18, 0.55, 0.78, 0.92, 1], pose), 5)}`;
   },
-  // 扶椅微蹲：脚不动，屈膝约 30°、臀部稍向后，上身略前倾，手一直扶着椅背
+  // 扶椅微蹲：面朝椅背、手扶椅背，脚不动，屈膝约 30°（膝角 150°，在各阶段目标内），臀部稍向后，背挺直不前探
   chair_mini_squat() {
-    const ankle = [104, 124];
+    const ankle = [116, 124];
     const toe = at(ankle, 10, FOOT);
-    const hand = [44, 51];
+    const hand = [170, 51];
     const pose = ({ a1, a2, a3 }) => {
       const knee = at(ankle, a1, 31);
       const hip = at(knee, a2, 33);
       const neck = at(hip, a3, 37);
       const shoulder = at(hip, a3, 31);
-      const elbow = joint(shoulder, hand, 32, 32, -1);
+      const elbow = joint(shoulder, hand, 32, 32, 1);
       return {
         head: at(neck, a3, 10),
         torso: pts(neck, hip),
@@ -142,10 +143,10 @@ const SCENES = {
       };
     };
     const stand = { a1: -86, a2: -94, a3: -90 };
-    const down = { a1: -78, a2: -108, a3: -82 };
+    const down = { a1: -78, a2: -108, a3: -87 };
     return `${FLOOR(130)}
-      <rect class="prop" x="36" y="48" width="7" height="82" rx="3.5"/>
-      <line class="prop-line" x1="40" y1="92" x2="72" y2="92"/><line class="prop-line" x1="70" y1="92" x2="70" y2="130"/>
+      <rect class="prop" x="171" y="48" width="7" height="82" rx="3.5"/>
+      <line class="prop-line" x1="174" y1="92" x2="204" y2="92"/><line class="prop-line" x1="202" y1="92" x2="202" y2="130"/>
       ${figure(sample([stand, stand, down, down, stand, stand], [0, 0.2, 0.42, 0.62, 0.85, 1], pose), 4)}`;
   },
 };

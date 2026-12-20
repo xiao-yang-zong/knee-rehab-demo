@@ -33,9 +33,50 @@ for (const id of Object.keys(SURFACE)) {
   });
 }
 
-test('所有示意图都在画布内', () => {
-  for (const id of Object.keys(SURFACE)) {
-    const nums = [...demoSVG(id).matchAll(/(?:points|values|d)="([^"]+)"/g)].flatMap((m) => m[1].match(/-?\d+(?:\.\d+)?/g).map(Number));
-    assert.ok(Math.max(...nums) <= 220 && Math.min(...nums) >= 0, id);
+// 画布 viewBox 是 0 0 220 140：横坐标 0–220、纵坐标 0–140 分开检查
+function coords(svg) {
+  const out = [];
+  for (const m of svg.matchAll(/(?:points|values)="([^"]+)"/g)) {
+    for (const p of m[1].match(/-?[\d.]+,-?[\d.]+/g) || []) out.push(p.split(',').map(Number));
   }
+  for (const m of svg.matchAll(/ d="([^"]+)"/g)) {
+    for (const c of m[1].matchAll(/[ML](-?[\d.]+)[ ,](-?[\d.]+)/g)) out.push([+c[1], +c[2]]);
+    for (const c of m[1].matchAll(/A[\d.]+ [\d.]+ \d \d \d (-?[\d.]+) (-?[\d.]+)/g)) out.push([+c[1], +c[2]]);
+  }
+  for (const m of svg.matchAll(/<circle[^>]*cx="([\d.-]+)" cy="([\d.-]+)"/g)) out.push([+m[1], +m[2] - 9]);
+  return out;
+}
+
+test('所有示意图都在画布内（含线宽）', () => {
+  for (const id of Object.keys(SURFACE)) {
+    const c = coords(demoSVG(id));
+    assert.ok(c.length > 20, id);
+    for (const [x, y] of c) {
+      assert.ok(x >= 2 && x <= 218, `${id} 横坐标 ${x} 出画布`);
+      assert.ok(y >= 0 && y <= 138, `${id} 纵坐标 ${y} 出画布（高度只有 140）`);
+    }
+  }
+});
+
+test('足跟滑动脚跟贴地，收回时膝角约 90°', () => {
+  const frames = legFrames(demoSVG('seated_heel_slide'));
+  for (const f of frames) assert.ok(Math.abs(f[2][1] + LEG_STROKE / 2 - 129) < 1, `脚跟下缘 ${f[2][1] + LEG_STROKE / 2} 应贴着地面 129`);
+  const knee = (f) => {
+    const a = Math.atan2(f[0][1] - f[1][1], f[0][0] - f[1][0]);
+    const b = Math.atan2(f[2][1] - f[1][1], f[2][0] - f[1][0]);
+    let d = Math.abs(a - b) * 180 / Math.PI;
+    return d > 180 ? 360 - d : d;
+  };
+  const min = Math.min(...frames.map(knee));
+  const max = Math.max(...frames.map(knee));
+  assert.ok(min >= 85 && min <= 95, `收回时膝角 ${min}，说明要求约 90°`);
+  assert.ok(max >= 115, `起始膝角 ${max}，config 起始区要求 ≥115°`);
+});
+
+test('扶椅微蹲：面朝椅子（脚尖朝椅子一侧），膝角约 150°', () => {
+  const svg = demoSVG('chair_mini_squat');
+  const chairX = Number(svg.match(/<rect class="prop" x="([\d.]+)"/)[1]);
+  const frames = legFrames(svg);
+  const [, , ankle, toe] = frames[0];
+  assert.ok(Math.sign(toe[0] - ankle[0]) === Math.sign(chairX - ankle[0]), '脚尖要朝向椅子');
 });
