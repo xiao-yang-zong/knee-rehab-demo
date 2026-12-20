@@ -378,8 +378,10 @@ export function init({ exercises }) {
   state.conditions = read(localStorage, KEYS.conditions, {}) || {};
   state.reps = read(localStorage, KEYS.reps, DEFAULT_REPS) || DEFAULT_REPS;
   // 测试员用独立面板标注，普通训练的补记不能混入自动计数。
+  // v1.3 起 +1 和它的文字在 .plus-wrap 里（原来的 #plus-note 已删除）
   $('#plus-btn').hidden = true;
-  $('#plus-note').hidden = true;
+  const plus = $('.plus-wrap');
+  if (plus) plus.hidden = true;
   injectStyle();
   buildPad();
   buildChip();

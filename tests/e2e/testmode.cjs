@@ -51,6 +51,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await page.click('#check-go');
     await page.waitForSelector('[data-screen="prep"]:not([hidden])');
     await page.evaluate(() => { window.__FAKE_MODE = 'ext'; });
+    await page.click('#camera-btn'); // v1.3：先打开“摆手机”弹窗，再点“放好了，开始”
+    await page.waitForSelector('#place-layer.open');
     await page.click('#start-btn');
     await page.waitForSelector('[data-screen="session"]:not([hidden])');
     R[`${scheme}_chipHiddenInSession`] = await page.$eval('#tm-chip', (c) => c.hidden);
