@@ -304,6 +304,11 @@ function closeSheets({ except = null } = {}) {
 function onSheetClose(layer) {
   if (layer.id === 'check-layer' && parseHash().name === 'check') goBack('#today');
   else closeLayer(layer);
+  if (layer.id === 'place-layer' && $('#start-btn').disabled && !app.session) {
+    app.startSeq += 1; // 正在等摄像头权限的那次启动作废（startSession 里 stale() 会关掉晚到的画面）
+    START_BUTTONS.forEach((sel) => { $(sel).disabled = false; });
+    $('#status').textContent = '';
+  }
 }
 
 let toastTimer = null;
@@ -631,17 +636,25 @@ function renderPrep(id) {
   warmUpModel(); // 用户看说明时后台下载模型并存到本机，点“开始”少等十几秒
   voice.preload(exerciseTexts(ex));
   // 有“蹲太深”这类安全提醒的动作（扶椅微蹲）不提供跟练：不开摄像头就没法提醒，安全侧不放宽
-  $('#guide-btn').hidden = !guideAllowed(ex);
+  const canGuide = guideAllowed(ex);
+  $('#guide-btn').hidden = !canGuide;
+  $('#place-guide').hidden = !canGuide;
   $('#sound-note').hidden = true;
   $('#prep-count').textContent = positionText(ex.id);
-  $$('[data-screen="prep"] [data-back] span').forEach((sp) => { sp.textContent = app.course ? '课程' : '今天'; });
+  $$('[data-screen="prep"] [data-back] .sr-only').forEach((sp) => { sp.textContent = app.course ? '课程' : '今天'; });
+  // 阶段：让用户和评委看到“按你的情况安排”的依据（叫法和“我的情况”第 2 题一致）
+  const stage = profileLabels()?.stageLabel;
+  $('#prep-stage').hidden = !stage || stage === '未填';
+  $('#prep-stage').textContent = stage === '说不清' ? '按早期安排' : `手术或受伤后 ${stage}`;
+  $('#prep-chips').innerHTML = `<span class="chip"><b>${ex.reps}</b>次</span>`
+    + (ex.holdSec > 0 ? `<span class="chip">每次停住<b>${ex.holdSec}</b>秒</span>` : '')
+    + (ex.posture?.startsWith('坐') ? '<span class="chip warm">坐着做</span>' : '');
+  $('#prep-rule').textContent = ex.holdSec > 0 ? fill(app.copy.prepRule, { n: ex.holdSec }) : app.copy.prepRuleNoHold;
   // 透明分级：告诉用户系统能判断什么、不能判断什么
-  $('#prep-judge').textContent = '摄像头自动计数 · 角度仅供参考';
+  $('#prep-judge').textContent = app.copy.prepJudge;
   $('#prep-guard').hidden = !ex.guardNote;
   $('#prep-guard-text').textContent = ex.guardNote || '';
   $('#prep-name').textContent = ex.name;
-  $('#prep-nav-title').textContent = ex.name;
-  $('#prep-meta').textContent = exMeta(ex);
   $('#angle-banner').hidden = angleReady;
   $('#angle-banner').textContent = 'js/angle.js 的角度函数不可用，角度和计数暂时无法工作。请运行 npm run test:angle 检查。';
 
@@ -649,7 +662,7 @@ function renderPrep(id) {
   if (ex.video) {
     demo.innerHTML = `<video src="${esc(ex.video)}" playsinline muted loop autoplay controls></video>`;
   } else {
-    demo.innerHTML = demoSVG(ex.id, `${ex.name}示意`) + '<p class="demo-cap">示意动画，跟着做大致动作即可</p>';
+    demo.innerHTML = demoSVG(ex.id, `${ex.name}示意`);
     pauseIfReducedMotion(demo);
   }
   demo.hidden = !demo.innerHTML;
@@ -657,6 +670,11 @@ function renderPrep(id) {
   $('#prep-steps').innerHTML = `<li class="row prep-posture"><span class="num ghost">${icon('person')}</span><span class="row-text">${esc(ex.posture)}</span></li>`
     + ex.steps.map((s, k) => `<li class="row"><span class="num">${k + 1}</span><span class="row-text">${esc(s)}</span></li>`).join('');
   $('#prep-camera').textContent = ex.camera;
+  // 摆放距离按动作写（踝泵近一些），从 exercises.json 的 camera 说明里取
+  const dist = ex.camera?.match(/(\d+(?:\.\d+)?–\d+(?:\.\d+)?) ?米/)?.[1];
+  const distText = `${dist || '1.5–2'} 米`;
+  $$('.prep-distance').forEach((el) => { el.textContent = distText; });
+  $('#place-distance').textContent = distText;
   $('#prep-caution').textContent = ex.caution || '';
   $('#prep-angle-note').textContent = app.copy.angleNote || '';
   const side = app.side || app.profile?.side || 'auto';
@@ -667,14 +685,17 @@ function renderPrep(id) {
     { value: 'user', label: '前置' }, { value: 'environment', label: '后置' },
   ], app.facing, (v) => { app.facing = v; $('#prep-cam-note').hidden = v !== 'environment'; });
   $('#prep-cam-note').hidden = app.facing !== 'environment';
-  $('#start-btn').disabled = false;
-  $('#guide-btn').disabled = false;
-  $('#demo-btn').disabled = false;
-  $('#start-btn').textContent = app.prepError ? '重试' : '开始';
+  START_BUTTONS.forEach((sel) => { $(sel).disabled = false; });
+  $('#start-btn').textContent = app.prepError ? '重试' : '放好了，开始';
   $('#status').textContent = app.prepError;
   $('#status').classList.toggle('error', !!app.prepError);
+  // 摄像头没打开：回到摆手机页显示原因和“重试”
+  if (app.prepError) openLayer('place-layer');
   app.prepError = '';
 }
+
+// 能开始训练的入口：启动期间全部变灰，免得两个启动抢同一个画面
+const START_BUTTONS = ['#start-btn', '#guide-btn', '#demo-btn', '#camera-btn', '#place-guide'];
 
 // ---------------- 模型下载、声音、跟练的小工具 ----------------
 
@@ -743,7 +764,7 @@ async function startSession(file = null) {
     if (fileSrc && video.src === fileSrc) stopVideo(video);
   };
   // 启动期间三个入口都变灰：开始、跟练、演示视频，免得两个启动抢同一个画面
-  ['#start-btn', '#guide-btn', '#demo-btn'].forEach((sel) => { $(sel).disabled = true; });
+  START_BUTTONS.forEach((sel) => { $(sel).disabled = true; });
   if (!file) voice.unlock(ex.prompts.start); // 必须在点击事件里，iPhone 才会出声（演示模式在点按钮时已解锁）
 
   const video = $('#video');
@@ -793,10 +814,12 @@ async function startSession(file = null) {
     $('#hud-target').textContent = ex.reps;
     $('#hud-reps').textContent = '0';
     $('#hud-angle').textContent = '--';
+    setSessionMode('camera');
+    setSessionTexts(ex, false);
     setHold(0);
+    setPromptTone('');
     $('#prompt').textContent = '准备中…';
     $('#perf-note').hidden = true;
-    setSessionMode('camera');
     $('#session-loading').hidden = false;
     $('#loading-text').textContent = app.copy.loadingModel.cached;
     status.textContent = '';
@@ -888,10 +911,38 @@ function baseErrorText(err) {
   }
 }
 
+// 保持进度：进度条 + “再停 N 秒”（2 米外也要看清还要坚持多久）；不需要保持的动作（扶椅微蹲）不显示
 function setHold(p) {
-  const ring = $('#hold-ring');
-  ring.style.strokeDashoffset = String(100 - Math.round(p * 100));
-  ring.style.opacity = p > 0 ? '1' : '0'; // 进度为 0 时圆头线帽会留一个小圆点，直接隐藏
+  const holdSec = app.session?.ex?.holdSec || 0;
+  $('#hold-box').hidden = !(holdSec > 0);
+  if (!(holdSec > 0)) return;
+  $('#hold-ring').style.width = `${Math.round(Math.min(Math.max(p, 0), 1) * 100)}%`;
+  const left = Math.ceil(holdSec * (1 - p) - 1e-6);
+  const holding = p > 0 && p < 1;
+  // 不保持时也占着位置，免得文字出现、消失时画面跳动
+  $('#hold-left').textContent = holding ? fill(app.copy.holdLeft, { n: left }) : (p >= 1 ? app.copy.holdDone : app.copy.holdIdle);
+  $('#hold-left').classList.toggle('idle', !holding);
+}
+
+// 目标角度（康复标准，不含计数的判定余量）：让用户看懂当前读数离目标还有多远
+function angleTargetText(ex) {
+  const t = ex.target || {};
+  if (Number.isFinite(t.min) && Number.isFinite(t.max)) {
+    // 医嘱护栏把 target.min 设成了上限，读数到上限就会提醒“超过角度”：显示时去掉警告的那一端
+    const low = Number.isFinite(ex.warn?.max) ? Math.max(t.min, ex.warn.max + 1) : t.min;
+    return low < t.max ? `目标 ${low}–${t.max}°` : `目标约 ${t.max}°`;
+  }
+  if (Number.isFinite(t.min)) return `目标 ${t.min}° 以上`;
+  if (Number.isFinite(t.max)) return `目标 ${t.max}° 以下`;
+  return '';
+}
+
+// 训练页上和动作有关的固定文字（两种模式共用）
+function setSessionTexts(ex, guided) {
+  $('#hud-count-label').textContent = guided ? '跟练进度' : '已完成';
+  $('#hud-angle-target').textContent = angleTargetText(ex);
+  $('#hold-rule').textContent = ex.holdSec > 0 ? fill(app.copy.holdRule, { n: ex.holdSec }) : '';
+  $('#stop-note').textContent = app.copy.stopNote;
 }
 
 function onFrame(session, frame, canvas) {
@@ -1024,6 +1075,7 @@ function setSessionMode(mode) {
   $('#video').hidden = guided;
   $('#overlay').hidden = guided;
   $('#guide-stage').hidden = !guided;
+  $('#guide-steps').hidden = !guided;
   if (!guided) $('#guide-stage').innerHTML = '';
 }
 
@@ -1055,13 +1107,16 @@ function startGuided() {
   $('#hud-sub').textContent = `跟练 · ${positionText(ex.id)}`;
   $('#hud-target').textContent = ex.reps;
   $('#hud-reps').textContent = '0';
-  setHold(0);
   $('#prompt').textContent = g.start;
-  $('#perf-note').textContent = g.hint;
+  setPromptTone('');
+  $('#perf-note').textContent = g.badge;
   $('#perf-note').hidden = false;
   $('#session-loading').hidden = true;
   setSessionMode('guided');
-  $('#guide-stage').innerHTML = demoSVG(ex.id, `${ex.name}示意`) + '<p class="demo-cap">示意动画，跟着语音的节奏做</p>';
+  setSessionTexts(ex, true);
+  setHold(0);
+  renderGuideSteps(ex);
+  $('#guide-stage').innerHTML = demoSVG(ex.id, `${ex.name}示意`);
   pauseIfReducedMotion($('#guide-stage'));
   go('#session');
   keepScreenOn(session);
@@ -1071,11 +1126,28 @@ function startGuided() {
     if (app.session !== session || session.finished || document.hidden) return;
     const snap = guide.update((performance.now() - session.t0) / 1000);
     setHold(snap.holdProgress);
+    markGuideStep(snap.phase);
     if (!snap.event) return;
     if (PROMPT[snap.event]) showPrompt(ex.prompts[PROMPT[snap.event]], snap.event, 0);
     else if (snap.event === 'rep') { showReps(snap.reps); showPrompt(g.rep.replace('{n}', snap.reps), 'rep', 0); }
     else if (snap.event === 'done') { showReps(snap.reps); showPrompt(g.done, 'done', 0); finishSession(); }
   }, 100);
+}
+
+// 跟练的三步：动起来 / 停住 / 慢慢放回，跟着语音的阶段高亮当前一步（不需要保持的动作没有“停住”）
+const GUIDE_STEP_OF = { move: 'move', hold: 'hold', back: 'back' };
+function renderGuideSteps(ex) {
+  const [move, hold, back] = app.copy.guide.steps;
+  const steps = [['move', move], ...(ex.holdSec > 0 ? [['hold', hold]] : []), ['back', back]];
+  $('#guide-steps').innerHTML = steps.map(([k, label], i) => `<li data-step="${k}">${i + 1} ${esc(label)}</li>`).join('');
+}
+function markGuideStep(phase) {
+  const cur = GUIDE_STEP_OF[phase] || '';
+  $$('#guide-steps li').forEach((li) => {
+    const on = li.dataset.step === cur;
+    li.classList.toggle('on', on);
+    if (on) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+  });
 }
 
 // 跟练时锁屏、切到别的 App：暂停计时，回来接着做，不补记离开期间的次数；回来重新申请屏幕常亮
@@ -1112,9 +1184,42 @@ function checkFrameRate(session, t) {
 }
 
 // urgent：安全提醒的级别（1 慢一点，2 蹲太深 / 超过角度），见 voice.speak
+// 提示条的颜色：安全提醒（蹲太深、太快）红色，看不到腿 / 认错 / 保持中断 橙色，其余正常
+const PROMPT_TONE = { warn: 'danger', too_fast: 'danger', lost: 'alert', broken: 'alert', interference: 'alert' };
+// 保护期结束：补显被挡住的普通提示（训练已结束或又来了新的安全提示就不补）
+function flushPendingPrompt() {
+  const p = pendingPrompt;
+  pendingPrompt = null;
+  if (!p || !app.session || performance.now() < safetyTextUntil) return;
+  $('#prompt').textContent = p.text;
+  setPromptTone(PROMPT_TONE[p.key] || '');
+}
+
+function setPromptTone(tone) {
+  if (!tone) safetyTextUntil = 0;
+  const el = $('#prompt');
+  el.classList.toggle('danger', tone === 'danger');
+  el.classList.toggle('alert', tone === 'alert');
+}
+
+let safetyTextUntil = 0;
+let pendingPrompt = null; // 安全提示保护期里被挡住的最新一条普通提示
+let pendingTimer = null;
 function showPrompt(text, key, minGapMs, { urgent = 0 } = {}) {
   if (!text) return;
+  const now = performance.now();
+  if (urgent > 0) {
+    safetyTextUntil = now + 2500;
+    pendingPrompt = null;
+  } else if (now < safetyTextUntil) {
+    voice.speak(text, { key, minGapMs, urgent });
+    pendingPrompt = { text, key };
+    clearTimeout(pendingTimer);
+    pendingTimer = setTimeout(flushPendingPrompt, safetyTextUntil - now + 20);
+    return;
+  }
   $('#prompt').textContent = text;
+  setPromptTone(PROMPT_TONE[key] || '');
   voice.speak(text, { key, minGapMs, urgent });
 }
 
@@ -1642,6 +1747,8 @@ function bindEvents() {
 
   $('#start-btn').addEventListener('click', () => startSession());
   $('#guide-btn').addEventListener('click', startGuided);
+  $('#place-guide').addEventListener('click', startGuided);
+  $('#camera-btn').addEventListener('click', () => { $('#status').textContent = ''; openLayer('place-layer'); });
   $('#sound-test').addEventListener('click', onSoundTest);
   $('#plus-btn').addEventListener('click', onPlusOne);
   // 演示模式：先在点击里解锁语音（iPhone 要求），再选视频文件
@@ -1703,8 +1810,6 @@ async function init() {
     app.safety = safety;
     app.copy = copy;
     $('#stop-btn').textContent = copy.stopButton;
-    $('#guide-btn').textContent = copy.guide.button;
-    $('#plus-note').textContent = copy.manualRep.note;
     // 在微信、QQ 等 App 里打开时，提示换到手机自带的浏览器（摄像头和声音在这些 App 里经常用不了）
     const tip = openInBrowserTip(navigator.userAgent);
     $$('.inapp-tip').forEach((el) => { el.querySelector('p').textContent = tip; el.hidden = !tip; });

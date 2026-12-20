@@ -19,6 +19,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await p.evaluate(() => window.scrollTo(0, 2000)); await sleep(400);
   await p.screenshot({ path: `${OUT}/v9-prep-bottom.png` });
   R.posture = await p.textContent('#prep-steps');
+  await p.click('#camera-btn'); await p.waitForSelector('#place-layer.open');
   R.camera = await p.textContent('#prep-camera');
   // 1) 后置摄像头
   await p.click('#prep-cam button[data-value="environment"]'); await sleep(300);
