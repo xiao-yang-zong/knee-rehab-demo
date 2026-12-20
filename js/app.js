@@ -303,6 +303,11 @@ function closeSheets({ except = null } = {}) {
 function onSheetClose(layer) {
   if (layer.id === 'check-layer' && parseHash().name === 'check') goBack('#today');
   else closeLayer(layer);
+  if (layer.id === 'place-layer' && $('#start-btn').disabled && !app.session) {
+    app.startSeq += 1; // 正在等摄像头权限的那次启动作废（startSession 里 stale() 会关掉晚到的画面）
+    START_BUTTONS.forEach((sel) => { $(sel).disabled = false; });
+    $('#status').textContent = '';
+  }
 }
 
 let toastTimer = null;
@@ -664,6 +669,10 @@ function renderPrep(id) {
   $('#prep-steps').innerHTML = `<li class="row prep-posture"><span class="num ghost">${icon('person')}</span><span class="row-text">${esc(ex.posture)}</span></li>`
     + ex.steps.map((s, k) => `<li class="row"><span class="num">${k + 1}</span><span class="row-text">${esc(s)}</span></li>`).join('');
   $('#prep-camera').textContent = ex.camera;
+  // 摆放距离按动作写（踝泵近一些），从 exercises.json 的 camera 说明里取
+  const dist = ex.camera?.match(/(\d+(?:\.\d+)?–\d+(?:\.\d+)?) ?米/)?.[1];
+  $$('.prep-distance').forEach((el) => { el.textContent = dist ? `${dist} 米` : '1.5–2 米'; });
+  $('#place-distance').textContent = dist ? `${dist} 米` : '';
   $('#prep-caution').textContent = ex.caution || '';
   $('#prep-angle-note').textContent = app.copy.angleNote || '';
   const side = app.side || app.profile?.side || 'auto';
@@ -915,7 +924,11 @@ function setHold(p) {
 // 目标角度（康复标准，不含计数的判定余量）：让用户看懂当前读数离目标还有多远
 function angleTargetText(ex) {
   const t = ex.target || {};
-  if (Number.isFinite(t.min) && Number.isFinite(t.max)) return `目标 ${t.min}–${t.max}°`;
+  if (Number.isFinite(t.min) && Number.isFinite(t.max)) {
+    // 医嘱护栏把 target.min 设成了上限，读数到上限就会提醒“超过角度”：显示时去掉警告的那一端
+    const low = Number.isFinite(ex.warn?.max) ? Math.max(t.min, ex.warn.max + 1) : t.min;
+    return low < t.max ? `目标 ${low}–${t.max}°` : `目标约 ${t.max}°`;
+  }
   if (Number.isFinite(t.min)) return `目标 ${t.min}° 以上`;
   if (Number.isFinite(t.max)) return `目标 ${t.max}° 以下`;
   return '';
@@ -1171,13 +1184,18 @@ function checkFrameRate(session, t) {
 // 提示条的颜色：安全提醒（蹲太深、太快）红色，看不到腿 / 认错 / 保持中断 橙色，其余正常
 const PROMPT_TONE = { warn: 'danger', too_fast: 'danger', lost: 'alert', broken: 'alert', interference: 'alert' };
 function setPromptTone(tone) {
+  if (!tone) safetyTextUntil = 0;
   const el = $('#prompt');
   el.classList.toggle('danger', tone === 'danger');
   el.classList.toggle('alert', tone === 'alert');
 }
 
+let safetyTextUntil = 0;
 function showPrompt(text, key, minGapMs, { urgent = 0 } = {}) {
   if (!text) return;
+  const now = performance.now();
+  if (urgent > 0) safetyTextUntil = now + 2500;
+  else if (now < safetyTextUntil) { voice.speak(text, { key, minGapMs, urgent }); return; }
   $('#prompt').textContent = text;
   setPromptTone(PROMPT_TONE[key] || '');
   voice.speak(text, { key, minGapMs, urgent });
