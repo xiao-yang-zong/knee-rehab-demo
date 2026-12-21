@@ -22,6 +22,7 @@ import { createAngleRange, bestValue, summarize, progressMessage } from './progr
 import { weekSummary, summaryText, buildReport } from './summary.js';
 import { buildPlan, normalizeProfile, splitPart, partOf, jointOf } from './plan.js';
 import { demoSVG, pauseIfReducedMotion } from './demo.js';
+import { startWelcomeSplash } from './splash.js';
 import { createBoneCheck } from './bones.js';
 import * as testmode from './testmode.js'; // 准确率测试模式，网址加 ?test=1 才出现
 
@@ -176,7 +177,7 @@ function trackStack() {
 function guard({ name, arg }) {
   const onboarded = store.isOnboarded();
   if (!onboarded && name !== 'welcome' && name !== 'about') return '#welcome';
-  if (onboarded && name === 'welcome') return '#today';
+  if (onboarded && name === 'welcome' && arg !== 'replay') return '#today'; // #welcome/replay：在“关于”页重看开场介绍
   if (name === 'check' && !store.isOnboarded()) return '#welcome';
   if (name === 'setup' && !['1', '2', '3', '4'].includes(arg)) return '#setup/1';
   if (name === 'plan' && !hasPlan()) return '#setup/1';
@@ -327,14 +328,28 @@ function renderWelcome() {
   const ui = app.copy.ui;
   $('#consent-tool-label').textContent = ui.consentTool;
   $('#consent-doctor-label').textContent = app.copy.doctorConfirmLabel;
+  // 重看：已经同意过的人只看介绍，不用再勾同意框
+  const replay = parseHash().arg === 'replay';
+  const reviewOnly = replay && store.isOnboarded();
+  $('[data-screen="welcome"] .consent').hidden = reviewOnly;
+  $('[data-screen="welcome"] .footnote').hidden = reviewOnly;
+  $('#welcome-go').textContent = reviewOnly ? '回到今天' : '继续';
+  // 开屏动画：这次打开网页第一次进欢迎页时播放，或从“关于”页点了重看；从说明页返回不重播
+  const root = $('[data-screen="welcome"]');
+  if (!app.splashPlayed || replay) {
+    app.splashPlayed = true;
+    startWelcomeSplash(root);
+  }
   syncWelcome();
 }
 
 function syncWelcome() {
-  $('#welcome-go').disabled = !($('#consent-tool').checked && $('#consent-doctor').checked);
+  const reviewOnly = parseHash().arg === 'replay' && store.isOnboarded();
+  $('#welcome-go').disabled = !reviewOnly && !($('#consent-tool').checked && $('#consent-doctor').checked);
 }
 
 function onWelcomeGo() {
+  if (store.isOnboarded()) { go('#today', { replace: true }); return; }
   store.setOnboarded(true);
   store.setDoctorConfirmed(true);
   app.draft = null;

@@ -817,3 +817,414 @@ html[data-nav="fade"]::view-transition-new(root) { animation: .22s ease both vt-
 }
 /* 电脑宽屏：训练页内容保持手机宽度，居中 */
 .screen.session > :not(.loading) { width: 100%; max-width: 600px; margin-left: auto; margin-right: auto; }
+
+/* ========== v1.4 开屏动画（首次打开的欢迎页上半部分；Gemini Helium 设计，见 js/splash.js） ========== */
+.welcome {
+  padding-top: 0;
+}
+
+.splash-hero {
+  position: relative;
+  margin: 0 -20px 22px;
+  padding: calc(var(--safe-t) + 48px) 20px 34px;
+  border-radius: 0 0 28px 28px;
+  background:
+    radial-gradient(circle at 50% 82px, rgba(95, 227, 196, 0.16) 0%, rgba(95, 227, 196, 0) 48%),
+    linear-gradient(165deg, #123844 0%, #0d2730 100%);
+  color: #ffffff;
+  text-align: center;
+  box-shadow: 0 12px 32px rgba(6, 30, 38, 0.22);
+}
+
+.splash-skip {
+  position: absolute;
+  top: calc(var(--safe-t) + 8px);
+  right: 12px;
+  z-index: 2;
+  min-width: 56px;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 999px;
+  background: rgba(13, 39, 48, 0.62);
+  color: #f4fbf9;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.splash-skip[hidden],
+.splash-done .splash-skip {
+  display: none;
+}
+
+.splash-skip:focus-visible {
+  outline: 3px solid #ffd166;
+  outline-offset: 2px;
+}
+
+.splash-logo-wrap {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  margin: 0 auto 24px;
+}
+
+.splash-logo {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: 24px;
+  box-shadow: 0 10px 26px rgba(4, 15, 28, 0.42);
+}
+
+.splash-shin-pivot {
+  transform-origin: 0 0;
+}
+
+.splash-knee {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.splash-badge {
+  position: absolute;
+  top: -8px;
+  right: -24px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #ffd166;
+  color: #0d2730;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  pointer-events: none;
+}
+
+.splash-brand {
+  margin: 0 0 8px;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.splash-brand-zh {
+  font-size: 38px;
+  line-height: 1.15;
+  color: #ffffff;
+}
+
+.splash-brand-go {
+  color: #5fe3c4;
+}
+
+.splash-brand-en {
+  font-size: 20px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.splash-headline {
+  margin: 0 0 26px;
+  font-size: 24px;
+  line-height: 1.35;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.splash-highlights {
+  list-style: none;
+  margin: 0 auto;
+  padding: 0;
+  max-width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  text-align: left;
+}
+
+.splash-highlights li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 18px;
+  line-height: 1.4;
+  font-weight: 500;
+  color: rgba(242, 251, 248, 0.94);
+}
+
+.splash-icon {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  color: #5fe3c4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.splash-icon svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+}
+
+.welcome .check-row:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--tint) 55%, transparent);
+  outline-offset: 2px;
+  border-radius: 10px;
+}
+
+/* ========== 动画分镜（总时长 3.2s） ========== */
+@keyframes splash-logo-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes splash-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes splash-knee-in {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes splash-shin-extend {
+  0% {
+    transform: rotate(0deg);
+    animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+  }
+  44.44% {
+    transform: rotate(-30deg);
+    animation-timing-function: linear;
+  }
+  61.11% {
+    transform: rotate(-30deg);
+    animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes splash-badge-in {
+  from {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes splash-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.splash-playing .splash-logo {
+  animation: splash-logo-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) 0s both;
+  will-change: opacity, transform;
+}
+
+.splash-playing .splash-thigh {
+  stroke-dasharray: 12.2;
+  stroke-dashoffset: 12.2;
+  animation: splash-draw 0.22s linear 0s both;
+}
+
+.splash-playing .splash-shin {
+  stroke-dasharray: 10.4;
+  stroke-dashoffset: 10.4;
+  animation: splash-draw 0.2s linear 0.18s both;
+}
+
+.splash-playing .splash-bar {
+  stroke-dasharray: 6.2;
+  stroke-dashoffset: 6.2;
+  animation: splash-draw 0.18s cubic-bezier(0.25, 0.1, 0.25, 1) 0.22s both;
+}
+
+.splash-playing .splash-knee {
+  animation: splash-knee-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) 0.16s both;
+}
+
+.splash-playing .splash-shin-pivot {
+  animation: splash-shin-extend 1.8s 0.4s both;
+  will-change: transform;
+}
+
+.splash-playing .splash-badge {
+  animation: splash-badge-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) 2.2s both;
+  will-change: opacity, transform;
+}
+
+.splash-playing .splash-brand {
+  animation: splash-rise 0.48s cubic-bezier(0.22, 1, 0.36, 1) 2.2s both;
+  will-change: opacity, transform;
+}
+
+.splash-playing .splash-headline {
+  animation: splash-rise 0.48s cubic-bezier(0.22, 1, 0.36, 1) 2.32s both;
+  will-change: opacity, transform;
+}
+
+.splash-playing .splash-highlights li:nth-child(1) {
+  animation: splash-rise 0.48s cubic-bezier(0.22, 1, 0.36, 1) 2.44s both;
+  will-change: opacity, transform;
+}
+
+.splash-playing .splash-highlights li:nth-child(2) {
+  animation: splash-rise 0.48s cubic-bezier(0.22, 1, 0.36, 1) 2.56s both;
+  will-change: opacity, transform;
+}
+
+.splash-playing .splash-highlights li:nth-child(3) {
+  animation: splash-rise 0.52s cubic-bezier(0.22, 1, 0.36, 1) 2.68s both;
+  will-change: opacity, transform;
+}
+
+/* 终态（跳过 / 播完 / 减弱动态） */
+.splash-done .splash-logo,
+.splash-done .splash-thigh,
+.splash-done .splash-shin,
+.splash-done .splash-bar,
+.splash-done .splash-knee,
+.splash-done .splash-shin-pivot,
+.splash-done .splash-badge,
+.splash-done .splash-brand,
+.splash-done .splash-headline,
+.splash-done .splash-highlights li {
+  animation: none !important;
+  opacity: 1;
+  transform: none;
+  stroke-dashoffset: 0;
+  will-change: auto;
+}
+
+/* ========== 360×640 小屏：只缩 Logo 和留白，不缩字 ========== */
+@media (max-width: 359px), (max-height: 680px) {
+  .splash-hero {
+    margin-bottom: 16px;
+    padding: calc(var(--safe-t) + 18px) 16px 20px;
+    border-radius: 0 0 22px 22px;
+  }
+
+  .splash-logo-wrap {
+    width: 76px;
+    height: 76px;
+    margin-bottom: 12px;
+  }
+
+  .splash-logo {
+    border-radius: 19px;
+  }
+
+  .splash-badge {
+    top: -7px;
+    right: -20px;
+    font-size: 13px;
+    padding: 3px 9px;
+  }
+
+  .splash-brand {
+    margin-bottom: 6px;
+    gap: 8px;
+  }
+
+  .splash-brand-zh {
+    font-size: 36px;
+  }
+
+  .splash-brand-en {
+    font-size: 18px;
+  }
+
+  .splash-headline {
+    margin-bottom: 14px;
+    font-size: 24px;
+  }
+
+  .splash-highlights {
+    gap: 8px;
+  }
+
+  .splash-highlights li {
+    font-size: 18px;
+  }
+}
+
+/* ========== 桌面宽屏：沿用 .content 居中限宽 ========== */
+@media (min-width: 600px) {
+  .splash-hero {
+    margin: 16px 0 26px;
+    padding: 40px 28px 34px;
+    border-radius: 28px;
+  }
+
+  .splash-skip {
+    top: 14px;
+    right: 16px;
+  }
+}
+
+/* ========== 减弱动态效果：直接终态 ========== */
+@media (prefers-reduced-motion: reduce) {
+  .splash-logo,
+  .splash-thigh,
+  .splash-shin,
+  .splash-bar,
+  .splash-knee,
+  .splash-shin-pivot,
+  .splash-badge,
+  .splash-brand,
+  .splash-headline,
+  .splash-highlights li {
+    animation: none !important;
+    transition: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+    stroke-dashoffset: 0 !important;
+    will-change: auto !important;
+  }
+
+  .splash-skip {
+    display: none !important;
+  }
+}
