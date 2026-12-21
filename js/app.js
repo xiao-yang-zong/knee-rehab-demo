@@ -22,7 +22,7 @@ import { createAngleRange, bestValue, summarize, progressMessage } from './progr
 import { weekSummary, summaryText, buildReport } from './summary.js';
 import { buildPlan, normalizeProfile, splitPart, partOf, jointOf } from './plan.js';
 import { demoSVG, pauseIfReducedMotion } from './demo.js';
-import { startWelcomeSplash, stopWelcomeSplash } from './splash.js';
+import { startWelcomeSplash, stopWelcomeSplash, showWelcomeSplashFinal } from './splash.js';
 import { createBoneCheck } from './bones.js';
 import * as testmode from './testmode.js'; // 准确率测试模式，网址加 ?test=1 才出现
 
@@ -326,35 +326,45 @@ function toast(text) {
 // ---------------- 欢迎（第一次） ----------------
 
 function renderWelcome() {
-  const ui = app.copy.ui;
-  $('#consent-tool-label').textContent = ui.consentTool;
-  $('#consent-doctor-label').textContent = app.copy.doctorConfirmLabel;
-  // 重看：已经同意过的人只看介绍，不用再勾同意框
-  const replay = parseHash().arg === 'replay';
-  const reviewOnly = replay && store.isOnboarded();
+  // 欢迎分两页：#welcome 开屏（逐字出现，最后出“继续”）→ #welcome/consent 免责声明和两个同意框
+  // #welcome/replay：在“关于”页点“重看开场介绍”，重播开屏；已同意过的人点“继续”回到今天
+  const { arg } = parseHash();
+  const consentStep = arg === 'consent';
+  const replay = arg === 'replay';
+  const root = $('[data-screen="welcome"]');
+  $('#welcome-splash').hidden = consentStep;
+  $('#welcome-consent').hidden = !consentStep;
+  if (consentStep) {
+    stopWelcomeSplash(root);
+    $('#welcome-disclaimer').textContent = app.copy.disclaimer;
+    $('#consent-tool-label').textContent = app.copy.ui.consentTool;
+    $('#consent-doctor-label').textContent = app.copy.doctorConfirmLabel;
+    syncWelcome();
+    return;
+  }
   // 重看时清空勾选：万一数据在别的标签页被清除，必须重新勾选才能继续
   if (replay) { $('#consent-tool').checked = false; $('#consent-doctor').checked = false; }
-  $('[data-screen="welcome"] .consent').hidden = reviewOnly;
-  $('[data-screen="welcome"] .footnote').hidden = reviewOnly;
-  $('#welcome-go').textContent = reviewOnly ? '回到今天' : '继续';
-  // 开屏动画：这次打开网页第一次进欢迎页时播放，或从“关于”页点了重看；从说明页返回不重播
-  const root = $('[data-screen="welcome"]');
+  // 这次打开网页第一次进欢迎页、或点了重看时播放；从第二页返回时直接显示终态
   if (!app.splashPlayed || replay) {
     app.splashPlayed = true;
     startWelcomeSplash(root);
+  } else {
+    showWelcomeSplashFinal(root);
   }
-  syncWelcome();
 }
 
 function syncWelcome() {
-  const reviewOnly = parseHash().arg === 'replay' && store.isOnboarded();
-  $('#welcome-go').disabled = !reviewOnly && !($('#consent-tool').checked && $('#consent-doctor').checked);
+  $('#welcome-go').disabled = !($('#consent-tool').checked && $('#consent-doctor').checked);
+}
+
+function onSplashNext() {
+  if (store.isOnboarded()) { go('#today', { replace: true }); return; }
+  go('#welcome/consent');
 }
 
 function onWelcomeGo() {
   if (store.isOnboarded()) { go('#today', { replace: true }); return; }
-  // 没同意不能继续（例如重看介绍时，数据在别的标签页被清除了）：重新显示同意框
-  if (!($('#consent-tool').checked && $('#consent-doctor').checked)) { renderWelcome(); return; }
+  if (!($('#consent-tool').checked && $('#consent-doctor').checked)) { syncWelcome(); return; }
   store.setOnboarded(true);
   store.setDoctorConfirmed(true);
   app.draft = null;
@@ -1740,6 +1750,7 @@ function bindEvents() {
   $('#consent-tool').addEventListener('change', syncWelcome);
   $('#consent-doctor').addEventListener('change', syncWelcome);
   $('#welcome-go').addEventListener('click', onWelcomeGo);
+  $('#splash-next').addEventListener('click', onSplashNext);
 
   $('#setup-skip').addEventListener('click', onSetupSkip);
   $('#reps-toggle').addEventListener('change', (e) => {
@@ -1797,7 +1808,7 @@ function bindEvents() {
   });
 
   // 返回按钮：有站内历史就后退，否则去上一级
-  const parents = { setup: () => { const n = Number(parseHash().arg); return n > 1 ? `#setup/${n - 1}` : '#today'; }, plan: () => '#setup/4', prep: () => (app.course ? `#course/${app.course.id}` : '#today'), course: () => '#courses', tips: () => '#records', about: () => (store.isOnboarded() ? '#records' : '#welcome') };
+  const parents = { setup: () => { const n = Number(parseHash().arg); return n > 1 ? `#setup/${n - 1}` : '#today'; }, plan: () => '#setup/4', prep: () => (app.course ? `#course/${app.course.id}` : '#today'), course: () => '#courses', tips: () => '#records', about: () => (store.isOnboarded() ? '#records' : '#welcome/consent'), welcome: () => '#welcome' };
   $$('[data-back]').forEach((b) => b.addEventListener('click', () => {
     const f = parents[app.screen];
     goBack(f ? f() : '#today');

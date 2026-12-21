@@ -25,7 +25,7 @@ const MODE = { seated_knee_extension: 'ext', seated_heel_slide: 'heel', chair_mi
   R.firstHash = await page.evaluate(() => location.hash);
   await shot('01-welcome');
   R.welcomeDisabled = await page.$eval('#welcome-go', (b) => b.disabled);
-  await page.click('label:has(#consent-tool)'); await page.click('label:has(#consent-doctor)');
+  await page.click('.splash-skip', { timeout: 1500 }).catch(() => {}); await page.click('#splash-next'); await page.waitForSelector('#welcome-consent:not([hidden])'); await page.click('label:has(#consent-tool)'); await page.click('label:has(#consent-doctor)');
   await page.click('#welcome-go');
   await page.waitForSelector('[data-screen="setup"]:not([hidden])');
   await shot('02-setup1');

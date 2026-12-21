@@ -7,8 +7,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   for (const [name, opts] of [['phone', { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 }], ['desktop', { viewport: { width: 1280, height: 800 } }], ['reduced', { viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' }]]) {
     const ctx = await b.newContext(opts); const p = await ctx.newPage();
     const errs = []; p.on('pageerror', (e) => errs.push(String(e))); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
-    await p.goto(BASE + '/'); await p.waitForSelector('#welcome-go');
-    await p.click('label:has(#consent-tool)'); await p.click('label:has(#consent-doctor)'); await p.click('#welcome-go');
+    await p.goto(BASE + '/'); await p.waitForSelector('#splash-next');
+    await p.click('.splash-skip', { timeout: 1500 }).catch(() => {}); await p.click('#splash-next'); await p.waitForSelector('#welcome-consent:not([hidden])'); await p.click('label:has(#consent-tool)'); await p.click('label:has(#consent-doctor)'); await p.click('#welcome-go');
     await p.waitForSelector('[data-screen="setup"]:not([hidden])');
     await p.click('#setup-skip'); await p.waitForSelector('[data-screen="today"]:not([hidden])'); await sleep(600);
     await p.screenshot({ path: `${OUT}/x-${name}-today-generic.png` });

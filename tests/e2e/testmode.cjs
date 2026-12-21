@@ -26,7 +26,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await page.goto(BASE + '/');
     await page.waitForSelector('[data-screen="welcome"]:not([hidden])');
     R[`${scheme}_chipWithoutParam`] = await page.$('#tm-chip') !== null;
-    await page.click('label:has(#consent-tool)'); await page.click('label:has(#consent-doctor)');
+    await page.click('.splash-skip', { timeout: 1500 }).catch(() => {}); await page.click('#splash-next'); await page.waitForSelector('#welcome-consent:not([hidden])'); await page.click('label:has(#consent-tool)'); await page.click('label:has(#consent-doctor)');
     await page.click('#welcome-go');
     await page.waitForSelector('[data-screen="setup"]:not([hidden])');
     await page.click('#setup-skip');
