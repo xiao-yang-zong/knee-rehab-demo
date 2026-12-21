@@ -39,25 +39,59 @@
 
   <main id="app">
 
-    <!-- ========== 欢迎（只在第一次出现） ========== -->
+<!-- ========== 欢迎（只在第一次出现） ========== -->
     <section class="screen" data-screen="welcome" hidden>
       <div class="content welcome">
-        <div class="welcome-icon" aria-hidden="true">
-          <svg viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#0b2545"/><path d="M10 6 L15 17 L10 26" fill="none" stroke="#22b8cf" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="15" cy="17" r="3" fill="#fff"/><path d="M19 22 L25 22" stroke="#22b8cf" stroke-width="3" stroke-linecap="round"/></svg>
-        </div>
-        <h1 class="welcome-title">欢迎使用 RehabGo</h1>
-        <p class="welcome-sub">把手机放在身体侧面，跟着语音做膝关节、踝关节训练。它帮你数次数、量角度，把每一次变化记下来。</p>
+        <header class="splash-hero">
+          <button type="button" class="splash-skip" aria-label="跳过开屏介绍" hidden>跳过</button>
+
+          <div class="splash-logo-wrap" aria-hidden="true">
+            <svg class="splash-logo" viewBox="0 0 32 32" focusable="false">
+              <rect width="32" height="32" rx="8" fill="#0b2545"/>
+              <path class="splash-thigh" d="M10 6 L15 17" fill="none" stroke="#22b8cf" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+              <g transform="translate(15 17)">
+                <g class="splash-shin-pivot">
+                  <path class="splash-shin" d="M0 0 L-5 9" fill="none" stroke="#22b8cf" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+                </g>
+              </g>
+              <circle class="splash-knee" cx="15" cy="17" r="3" fill="#fff"/>
+              <path class="splash-bar" d="M19 22 L25 22" fill="none" stroke="#22b8cf" stroke-width="3" stroke-linecap="round"/>
+            </svg>
+            <span class="splash-badge">1 次</span>
+          </div>
+
+          <h1 class="splash-brand">
+            <span class="splash-brand-zh">康复<span class="splash-brand-go">Go</span></span>
+            <span class="splash-brand-en">RehabGo</span>
+          </h1>
+          <p class="splash-headline">一个人练腿脚，手机帮你数</p>
+
+          <ul class="splash-highlights">
+            <li>
+              <span class="splash-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6l7-3z"/><path d="M9.5 12.2l1.8 1.8 3.4-3.6"/></svg>
+              </span>
+              <span>开摄像头数次数，画面不上传</span>
+            </li>
+            <li>
+              <span class="splash-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 010 7"/><path d="M18.8 5.8a9 9 0 010 12.4"/></svg>
+              </span>
+              <span>手机不好摆？跟着语音练</span>
+            </li>
+            <li>
+              <span class="splash-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4.5h6"/><path d="M9 10h6"/><path d="M9 14h6"/><path d="M9 18h3.5"/></svg>
+              </span>
+              <span>记录存本机，复诊给医生看</span>
+            </li>
+          </ul>
+        </header>
 
         <div class="notice orange inapp-tip" role="note" hidden><svg><use href="#i-warn"/></svg><p></p></div>
 
-        <ul class="features">
-          <li><span class="f-icon"><svg><use href="#i-phone"/></svg></span><div><strong>只要一部手机</strong><span>不用穿戴设备，不用注册账号</span></div></li>
-          <li><span class="f-icon"><svg><use href="#i-lock"/></svg></span><div><strong>画面不上传</strong><span>摄像头画面只在你的手机上处理</span></div></li>
-          <li><span class="f-icon"><svg><use href="#i-steth"/></svg></span><div><strong>按康复师建议设计</strong><span>动作和角度经康复治疗师初步核实</span></div></li>
-        </ul>
-
         <div class="group consent">
-          <label class="row check-row">
+          <label class="row check-row" tabindex="-1">
             <input type="checkbox" id="consent-tool" />
             <span class="tick" aria-hidden="true"><svg><use href="#i-check"/></svg></span>
             <span class="row-text" id="consent-tool-label"></span>
@@ -461,6 +495,7 @@
         </div>
         <h3 class="section-label">动作参数来源</h3>
         <div class="group pad"><p class="muted" id="about-source">坐姿足跟滑动、扶椅微蹲的角度按 1 位康复治疗师的问卷和 2 位康复治疗师的访谈设定；坐姿伸膝暂为默认值，待核实。踝泵的次数和保持时间参考医院公开的康复计划，勾脚角度为默认值，待核实。角度由手机二维画面估算，仅供参考。</p></div>
+        <p class="footnote center"><a href="#welcome/replay" class="link" id="about-replay">重看开场介绍</a></p>
         <p class="footnote center">RehabGo（康复Go）· 演示版</p>
       </div>
     </section>
