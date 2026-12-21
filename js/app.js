@@ -332,6 +332,8 @@ function renderWelcome() {
   // 重看：已经同意过的人只看介绍，不用再勾同意框
   const replay = parseHash().arg === 'replay';
   const reviewOnly = replay && store.isOnboarded();
+  // 重看时清空勾选：万一数据在别的标签页被清除，必须重新勾选才能继续
+  if (replay) { $('#consent-tool').checked = false; $('#consent-doctor').checked = false; }
   $('[data-screen="welcome"] .consent').hidden = reviewOnly;
   $('[data-screen="welcome"] .footnote').hidden = reviewOnly;
   $('#welcome-go').textContent = reviewOnly ? '回到今天' : '继续';

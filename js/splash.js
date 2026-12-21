@@ -47,11 +47,11 @@ function focusFirstConsent(root) {
   label.focus();
 }
 
-function finishSplash(root, moveFocus) {
+function finishSplash(root, moveFocus, { leaving = false } = {}) {
   const state = getState(root);
   clearTimer(state);
-  // 焦点正在“跳过”按钮上时它要被隐藏，先把焦点移走，免得焦点丢失
-  if (document.activeElement === root.querySelector('.splash-skip')) moveFocus = true;
+  // 焦点正在“跳过”按钮上时它要被隐藏，先把焦点移走，免得焦点丢失（离开欢迎页时不抢焦点）
+  if (!leaving && document.activeElement === root.querySelector('.splash-skip')) moveFocus = true;
   root.classList.remove(PLAYING_CLASS);
   root.classList.add(DONE_CLASS);
   setSkipHidden(root, true);
@@ -94,7 +94,7 @@ export function stopWelcomeSplash(root) {
   if (!root) return;
   const state = stateMap.get(root);
   if (!state || state.timer === null) return;
-  finishSplash(root, false);
+  finishSplash(root, false, { leaving: true });
 }
 
 export function replayWelcomeSplash(root) {
