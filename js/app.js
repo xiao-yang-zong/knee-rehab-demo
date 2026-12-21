@@ -22,7 +22,7 @@ import { createAngleRange, bestValue, summarize, progressMessage } from './progr
 import { weekSummary, summaryText, buildReport } from './summary.js';
 import { buildPlan, normalizeProfile, splitPart, partOf, jointOf } from './plan.js';
 import { demoSVG, pauseIfReducedMotion } from './demo.js';
-import { startWelcomeSplash } from './splash.js';
+import { startWelcomeSplash, stopWelcomeSplash } from './splash.js';
 import { createBoneCheck } from './bones.js';
 import * as testmode from './testmode.js'; // 准确率测试模式，网址加 ?test=1 才出现
 
@@ -197,6 +197,7 @@ function route() {
 
   const { name, arg } = target;
   if (name !== 'session') endSession({ save: false });
+  if (name !== 'welcome') stopWelcomeSplash($('[data-screen="welcome"]'));
 
   const isSheet = name === 'check';
   // 确认页从底部弹出，盖在当前页面上（今天或计划页）；直接打开 #check 时盖在“今天”上
@@ -350,6 +351,8 @@ function syncWelcome() {
 
 function onWelcomeGo() {
   if (store.isOnboarded()) { go('#today', { replace: true }); return; }
+  // 没同意不能继续（例如重看介绍时，数据在别的标签页被清除了）：重新显示同意框
+  if (!($('#consent-tool').checked && $('#consent-doctor').checked)) { renderWelcome(); return; }
   store.setOnboarded(true);
   store.setDoctorConfirmed(true);
   app.draft = null;

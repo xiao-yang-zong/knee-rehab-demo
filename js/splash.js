@@ -35,7 +35,11 @@ function setSkipHidden(root, hidden) {
 
 function focusFirstConsent(root) {
   const input = root.querySelector('#consent-tool');
-  if (!input) return;
+  // 重看介绍时同意框是隐藏的：焦点给底部按钮（“回到今天”）
+  if (!input || input.closest('[hidden]')) {
+    root.querySelector('#welcome-go')?.focus();
+    return;
+  }
   const label = input.closest('label') || input;
   if (label.tagName === 'LABEL' && !label.hasAttribute('tabindex')) {
     label.setAttribute('tabindex', '-1');
@@ -46,6 +50,8 @@ function focusFirstConsent(root) {
 function finishSplash(root, moveFocus) {
   const state = getState(root);
   clearTimer(state);
+  // 焦点正在“跳过”按钮上时它要被隐藏，先把焦点移走，免得焦点丢失
+  if (document.activeElement === root.querySelector('.splash-skip')) moveFocus = true;
   root.classList.remove(PLAYING_CLASS);
   root.classList.add(DONE_CLASS);
   setSkipHidden(root, true);
@@ -81,6 +87,14 @@ export function startWelcomeSplash(root) {
   state.timer = window.setTimeout(() => {
     finishSplash(root, false);
   }, SPLASH_DURATION_MS);
+}
+
+// 离开欢迎页时调用：停掉计时器，直接到终态，不移动焦点
+export function stopWelcomeSplash(root) {
+  if (!root) return;
+  const state = stateMap.get(root);
+  if (!state || state.timer === null) return;
+  finishSplash(root, false);
 }
 
 export function replayWelcomeSplash(root) {
