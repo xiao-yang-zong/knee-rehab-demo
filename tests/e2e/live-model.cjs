@@ -13,7 +13,7 @@ const [,, BASE, OUT] = process.argv;
   await p.goto(BASE + '/');
   await p.waitForSelector('[data-screen="welcome"]:not([hidden])');
   const firstPaint = Date.now() - t0;
-  await p.click('label:has(#consent-tool)'); await p.click('label:has(#consent-doctor)'); await p.click('#welcome-go');
+  await p.click('.splash-skip', { timeout: 1500 }).catch(() => {}); await p.click('#splash-next'); await p.waitForSelector('#welcome-consent:not([hidden])'); await p.click('label:has(#consent-tool)'); await p.click('label:has(#consent-doctor)'); await p.click('#welcome-go');
   await p.click('#setup-skip');
   await p.waitForSelector('#today-start');
   await p.click('#today-start');
