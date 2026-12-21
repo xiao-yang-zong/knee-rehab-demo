@@ -12,6 +12,7 @@
 - push 到 GitHub 的 main 分支 → Cloudflare Pages 自动部署，1–2 分钟生效，网址不变
 - Cloudflare 只发布网页文件（index.html css js config assets vendor），PROJECT.md 等文档不会公开
 - 推送前必须 npm test 全过
+- 改了 css/js 后先 `npm run bump` 再提交：Cloudflare 给 css/js 缓存 4 小时，不换 ?v= 版本号，老访客会拿到“新页面 + 旧脚本”（tests/assets.test.mjs 只能检查版本号一致、模块都在 importmap 里，查不出“忘了换版本号”）
 
 ## 下一步（按优先级）
 1. 收同学的真人计数测试结果（每个动作做 10 次，计数误差 ≤2 次算合格），不合格就调 js/counter.js 的 DEFAULT_COUNTING 或 config/exercises.json，不要改康复标准本身，安全侧（蹲太深、过快）不放宽
