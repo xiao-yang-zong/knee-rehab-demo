@@ -11,7 +11,32 @@
   <meta name="description" content="RehabGo（康复Go）：用手机摄像头辅助膝关节、踝关节居家训练的计数、角度记录和安全提醒。视频只在本机处理。" />
   <title>RehabGo · 康复Go</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b2545'/%3E%3Cpath d='M10 6 L15 17 L10 26' fill='none' stroke='%2322b8cf' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='15' cy='17' r='3' fill='%23ffffff'/%3E%3Cpath d='M19 22 L25 22' stroke='%2322b8cf' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/style.css" />
+  <script type="importmap" id="asset-map">
+{
+  "imports": {
+    "./js/angle.js": "./js/angle.js?v=202612210104",
+    "./js/app.js": "./js/app.js?v=202612210104",
+    "./js/bones.js": "./js/bones.js?v=202612210104",
+    "./js/counter.js": "./js/counter.js?v=202612210104",
+    "./js/demo.js": "./js/demo.js?v=202612210104",
+    "./js/draw.js": "./js/draw.js?v=202612210104",
+    "./js/env.js": "./js/env.js?v=202612210104",
+    "./js/guide.js": "./js/guide.js?v=202612210104",
+    "./js/modelcache.js": "./js/modelcache.js?v=202612210104",
+    "./js/plan.js": "./js/plan.js?v=202612210104",
+    "./js/pose.js": "./js/pose.js?v=202612210104",
+    "./js/progress.js": "./js/progress.js?v=202612210104",
+    "./js/splash.js": "./js/splash.js?v=202612210104",
+    "./js/storage.js": "./js/storage.js?v=202612210104",
+    "./js/summary.js": "./js/summary.js?v=202612210104",
+    "./js/testdata.js": "./js/testdata.js?v=202612210104",
+    "./js/testmode.js": "./js/testmode.js?v=202612210104",
+    "./js/voice-texts.js": "./js/voice-texts.js?v=202612210104",
+    "./js/voice.js": "./js/voice.js?v=202612210104"
+  }
+}
+  </script>
+  <link rel="stylesheet" href="css/style.css?v=202612210104" />
 </head>
 <body>
   <!-- 图标（仿 SF Symbols 的简洁线性图标），用 <use href="#i-xxx"> 引用 -->
@@ -654,6 +679,6 @@
 
   <!-- 自托管的 MediaPipe Pose（旧版 solution），不依赖任何外部 CDN -->
   <script src="vendor/mediapipe/pose/pose.js" crossorigin="anonymous"></script>
-  <script type="module" src="js/app.js"></script>
+  <script type="module" src="js/app.js?v=202612210104"></script>
 </body>
 </html>
