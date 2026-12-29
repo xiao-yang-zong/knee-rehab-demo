@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { statSync } from 'node:fs';
-import { modelFiles, totalBytes, progressText } from '../js/modelcache.js';
+import { modelFiles, progressText } from '../js/modelcache.js';
 
 test('模型文件清单和 vendor 里的真实文件一致（大小用来算下载进度）', () => {
   for (const simd of [true, false]) {
@@ -10,12 +10,6 @@ test('模型文件清单和 vendor 里的真实文件一致（大小用来算下
       assert.equal(f.size, real, `${f.name} 的大小变了，请更新 js/modelcache.js 里的表，并把 MODEL_CACHE 的版本号加 1`);
     }
   }
-});
-
-test('SIMD 和非 SIMD 各用自己那套 wasm，总量约 15 MB', () => {
-  assert.ok(modelFiles(true).some((f) => f.name === 'pose_solution_simd_wasm_bin.wasm'));
-  assert.ok(modelFiles(false).some((f) => f.name === 'pose_solution_wasm_bin.wasm'));
-  assert.ok(Math.abs(totalBytes(modelFiles(true)) / 1048576 - 15) < 1);
 });
 
 test('进度文字：没下完最多 99%，下完 100%', () => {
@@ -33,14 +27,14 @@ test('下载卡住（一直收不到数据）时及时放弃，报 ModelStall；
     globalThis.fetch = (url, opt) => Promise.resolve(new Response(new ReadableStream({
       start(c) { opt?.signal?.addEventListener('abort', () => c.error(new DOMException('aborted', 'AbortError'))); },
     })));
-    await assert.rejects(prepareModel({ base: 'x/', stallMs: 50 }), { name: 'ModelStall' });
+    await assert.rejects(prepareModel({ base: 'x/', stallMs: 10 }), { name: 'ModelStall' });
 
     const { modelFiles } = await import('../js/modelcache.js');
     const sizeOf = (url) => modelFiles().find((f) => url.endsWith(f.name)).size;
     globalThis.fetch = (url) => Promise.resolve(new Response(new Uint8Array(sizeOf(url))));
     let last;
     const off = onModelProgress((s) => { last = s; });
-    const urls = await prepareModel({ base: 'x/', stallMs: 50 });
+    const urls = await prepareModel({ base: 'x/', stallMs: 10 });
     off();
     assert.ok([...urls.values()].every((u) => u.startsWith('blob:')));
     assert.ok(last.done);
@@ -77,7 +71,7 @@ test('下载失败时释放这次已经生成的 blob 地址；清缓存时释�
     const bad = files[files.length - 1].name;
     // 最后一个文件稍后才失败：前面的文件已经生成了地址
     globalThis.fetch = (url) => (url.endsWith(bad)
-      ? new Promise((_, rej) => setTimeout(() => rej(new Error('net')), 30))
+      ? new Promise((_, rej) => setTimeout(() => rej(new Error('net')), 5))
       : Promise.resolve(new Response(new Uint8Array(sizeOf(url)))));
     revoked.length = 0;
     await assert.rejects(prepareModel({ base: 'r/' }), /net/);

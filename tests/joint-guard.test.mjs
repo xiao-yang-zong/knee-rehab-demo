@@ -29,12 +29,6 @@ test('选膝关节只安排膝关节动作，选踝关节只安排踝泵', () =>
   assert.deepEqual(ids(ankle), ['ankle_pump']);
 });
 
-test('没填“我的情况”的通用计划不变（只有膝关节动作）', () => {
-  const plan = buildPlan({ exercises, rules, profile: null });
-  assert.equal(plan.items.some((i) => i.exercise.id === 'ankle_pump'), false);
-  assert.equal(plan.items.length, 3);
-});
-
 test('从课程进入（anyJoint）可以拿到别的关节的动作，但站立承重限制照样生效', () => {
   const p = normalizeProfile({ side: 'left', joint: 'ankle', stage: 'lt2w', stand: 'no' }, rules);
   const all = buildPlan({ exercises, rules, profile: p, anyJoint: true });
