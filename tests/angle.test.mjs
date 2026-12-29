@@ -6,15 +6,9 @@ import { angleDeg } from '../js/angle.js';
 const close = (actual, expected, tol = 0.01) =>
   assert.ok(Math.abs(actual - expected) < tol, `期望约 ${expected}，实际 ${actual}`);
 
-test('三点共线、腿伸直时是 180°', () => {
+test('基本角度：180°（伸直）、90°（直角）、45°', () => {
   close(angleDeg({ x: 0, y: 0 }, { x: 0, y: 100 }, { x: 0, y: 200 }), 180);
-});
-
-test('直角是 90°', () => {
   close(angleDeg({ x: 0, y: 0 }, { x: 0, y: 100 }, { x: 100, y: 100 }), 90);
-});
-
-test('45°', () => {
   close(angleDeg({ x: 100, y: 0 }, { x: 0, y: 0 }, { x: 100, y: 100 }), 45);
 });
 

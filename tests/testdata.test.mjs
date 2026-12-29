@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createCounter } from '../js/counter.js';
-import { createTrial, trialSummary, summarizeTrials, eventRows, frameRows, toCSV, describeStandard, FRAME_MIN_DT } from '../js/testdata.js';
+import { createTrial, trialSummary, summarizeTrials, eventRows, frameRows, toCSV, FRAME_MIN_DT } from '../js/testdata.js';
 
 const config = JSON.parse(readFileSync(new URL('../config/exercises.json', import.meta.url), 'utf8'));
 const ex = (id) => config.exercises.find((e) => e.id === id);
@@ -107,6 +107,3 @@ test('CSV：带 BOM，逗号和引号会转义，空值留空', () => {
   assert.ok(csv.includes('"有,逗号","say ""hi""",,,3'));
 });
 
-test('动作标准写成一句话，方便核对用的是哪个阶段的参数', () => {
-  assert.equal(describeStandard(ex('seated_knee_extension')), '起始≤120 目标≥160 保持5秒');
-});

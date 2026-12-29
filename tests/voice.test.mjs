@@ -13,11 +13,12 @@ test('哈希固定：同一句话永远同一个文件名，8 位十六进制', 
   assert.equal(voiceFile('第 1 次'), `assets/voice/${voiceKey('第 1 次')}.m4a`);
 });
 
-test('会说的话：{n} 展开到 repsMax，空提示不算，含停止和就医建议', () => {
+test('会说的话：{n} 展开到 repsMax，空提示不算，含停止、就医建议和医嘱角度上限提醒', () => {
   assert.ok(texts.includes('很好，完成第 1 次'));
   assert.ok(texts.includes(`很好，完成第 ${read('config/plan.json').repsMax} 次`));
   assert.ok(!texts.some((t) => t.includes('{n}') || !t));
   assert.ok(texts.includes(read('config/copy.json').stopMessage));
+  assert.ok(texts.includes(read('config/plan.json').copy.guardWarn));
 });
 
 test('所有句子之间没有哈希冲突', () => {
@@ -29,10 +30,6 @@ test('每一句会说的话都有预录音频，清单和配置一致（改了�
   const missing = texts.filter((t) => index[voiceKey(t)] !== t || !existsSync(new URL(`../${voiceFile(t)}`, import.meta.url)));
   assert.deepEqual(missing, [], `这些句子没有预录音频，请在 Mac 上运行 npm run voice 重新生成：${missing.join(' / ')}`);
   assert.equal(Object.keys(index).length, texts.length, '清单里有配置中已经没有的句子，请运行 npm run voice 清理');
-});
-
-test('医嘱角度上限的提醒（plan.json 的 guardWarn，运行时才加进动作）也有预录音频', () => {
-  assert.ok(texts.includes(read('config/plan.json').copy.guardWarn));
 });
 
 // 用假的 Audio 和朗读功能测播放逻辑（node 里没有浏览器）
@@ -63,10 +60,14 @@ async function voiceWithFakes({ clipKeys = [] } = {}) {
 test('安全提醒（urgent）播的时候，普通提示不打断；同一句安全提醒仍按间隔不重复', async () => {
   const warn = '蹲太深了，浅一点';
   const { voice, log } = await voiceWithFakes({ clipKeys: [voiceKey(warn), voiceKey('第 1 次')] });
-  voice.speak(warn, { key: 'warn', minGapMs: 3000, urgent: true });
-  voice.speak('第 1 次', { key: 'rep', minGapMs: 0 });
-  voice.speak(warn, { key: 'warn', minGapMs: 3000, urgent: true });
-  assert.deepEqual(log.filter((l) => l.startsWith('play')), [`play:assets/voice/${voiceKey(warn)}.m4a`]);
+  try {
+    voice.speak(warn, { key: 'warn', minGapMs: 3000, urgent: true });
+    voice.speak('第 1 次', { key: 'rep', minGapMs: 0 });
+    voice.speak(warn, { key: 'warn', minGapMs: 3000, urgent: true });
+    assert.deepEqual(log.filter((l) => l.startsWith('play')), [`play:assets/voice/${voiceKey(warn)}.m4a`]);
+  } finally {
+    voice.stopSpeaking();
+  }
 });
 
 test('没有录音、改用朗读时，先停掉正在放的录音，不会两个声音叠在一起', async () => {
@@ -105,7 +106,7 @@ test('被安全提醒挡住的动作提示（如“可以慢慢放下了”）�
   voice.speak(held, { key: 'held3', minGapMs: 0 });
   voice.stopSpeaking(); // 退出训练
   const before = log.length;
-  await new Promise((r) => setTimeout(r, 50));
+  audios[0].onended?.();
   assert.equal(log.length, before);
 });
 

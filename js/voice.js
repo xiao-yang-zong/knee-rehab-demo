@@ -168,7 +168,7 @@ export function speak(text, { key = text, minGapMs = 2500, force = false, urgent
     // 按每秒约 4 个字估算播完的时间；ended / onend 不可靠（部分浏览器不触发），所以用估算兜底
     importantUntil = now + 1000 + text.length * 250;
     importantLevel = level;
-    schedulePending();
+    if (pending) schedulePending();
   } else if (now >= importantUntil || !busy()) {
     importantLevel = 0;
   }

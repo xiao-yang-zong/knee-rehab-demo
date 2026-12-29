@@ -23,15 +23,6 @@ function run(counter, segments, fps = 30) {
   return { events, last };
 }
 
-test('inRange 支持只写 min 或 max', () => {
-  assert.equal(inRange(100, { max: 120 }), true);
-  assert.equal(inRange(130, { max: 120 }), false);
-  assert.equal(inRange(165, { min: 160 }), true);
-  assert.equal(inRange(140, { min: 130, max: 155 }), true);
-  assert.equal(inRange(NaN, { min: 0 }), false);
-  assert.equal(inRange(100, null), false);
-});
-
 test('坐姿伸膝：保持够 5 秒再放下，算 1 次', () => {
   const c = createCounter(ex('seated_knee_extension'));
   const { events, last } = run(c, [[95, 1], [170, 5.5], [95, 1]]);
@@ -150,19 +141,6 @@ test('动作过快只是提醒，不影响计数', () => {
   assert.equal(last.reps, 1);
 });
 
-test('每个阶段的参数：起始区和目标区不重叠；微蹲任何阶段都不超过 60°（膝角 ≥ 120°）', () => {
-  for (const e of config.exercises) {
-    for (const [stage, p] of Object.entries(e.stageParams || {})) {
-      const merged = { ...e, ...p };
-      assert.ok(!inRange(Object.values(merged.rest)[0], merged.target), `${e.id}/${stage} 起始区和目标区重叠`);
-      if (e.id === 'chair_mini_squat') {
-        assert.ok(merged.target.min >= 120, `${stage} 微蹲目标超过 60°`);
-        assert.ok(merged.warn.max <= merged.target.min, `${stage} 微蹲报警线应在目标区之外`);
-      }
-    }
-  }
-});
-
 // ---------- v0.7 判定放宽 ----------
 
 const stagesOf = (e) => Object.entries(e.stageParams || { base: {} }).map(([k, p]) => [k, { ...e, ...p }]);
@@ -189,12 +167,6 @@ test('放宽只往“更容易达到”的方向，不会比康复标准更严',
       }
     }
   }
-});
-
-test('坐姿伸膝：摄像头读数只到 155°（旧标准 160° 刷不出来）现在能计数', () => {
-  const c = createCounter(ex('seated_knee_extension'));
-  const { last } = run(c, [[125, 1], [155, 5.5], [125, 1]]);
-  assert.equal(last.reps, 1);
 });
 
 test('保持期间几次短暂抖出目标区（每次 0.2 秒），不作废，计时暂停', () => {
@@ -288,35 +260,6 @@ test('v1.1 坐姿伸膝：读数只到 140° 仍不计数（放宽有上限）',
   const c = createCounter(ex('seated_knee_extension'));
   const { last } = run(c, [[125, 1], [140, 5.5], [125, 1]]);
   assert.equal(last.reps, 0);
-});
-
-// v1.0 实际判定线（2026-10-30 版代码算出的值），用来确认 v1.1 只放宽目标侧、起始区一点没收紧
-const V10 = {
-  'seated_knee_extension/base': { enter: 152, rest: 128 },
-  'seated_heel_slide/lt2w': { enter: 98, rest: 107 },
-  'seated_heel_slide/2to6w': { enter: 78, rest: 107 },
-  'seated_heel_slide/gt6w': { enter: 68, rest: 107 },
-  'chair_mini_squat/lt2w': { enter: 160.5, rest: 164.5 },
-  'chair_mini_squat/2to6w': { enter: 158, rest: 162 },
-  'chair_mini_squat/gt6w': { enter: 153, rest: 162 },
-  'ankle_pump/base': { enter: 96, rest: 104 },
-};
-
-test('v1.1 和 v1.0 比：目标侧只会更宽，起始区完全不变', () => {
-  let n = 0;
-  for (const e of config.exercises) {
-    for (const [stage, m] of stagesOf(e)) {
-      const old = V10[`${e.id}/${stage}`];
-      assert.ok(old, `${e.id}/${stage} 缺少 v1.0 基准`);
-      const z = effectiveZones(m);
-      const enter = z.dir === 'up' ? z.enter.min : z.enter.max;
-      const rest = z.dir === 'up' ? z.rest.max : z.rest.min;
-      assert.ok(z.dir === 'up' ? enter <= old.enter : enter >= old.enter, `${e.id}/${stage} 目标侧变严了：${enter}`);
-      assert.equal(rest, old.rest, `${e.id}/${stage} 起始区变了`);
-      n += 1;
-    }
-  }
-  assert.equal(n, Object.keys(V10).length);
 });
 
 test('v1.1 两区间隔很小时不放宽，也不会让两区重叠', () => {

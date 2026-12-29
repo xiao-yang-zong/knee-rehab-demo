@@ -25,11 +25,8 @@ test('伸直取最大膝角，屈膝取 180 − 最小膝角', () => {
   assert.equal(bestValue('flexion', createAngleRange()), null);
 });
 
-test('扶椅微蹲不设进步指标', () => {
+test('进步对比：上升、持平、下降、只有一次、无指标动作返回 null', () => {
   assert.equal(summarize([rec('chair_mini_squat', 30)], ex('chair_mini_squat')), null);
-});
-
-test('进步对比：上升、持平、下降、只有一次', () => {
   const heel = ex('seated_heel_slide');
   const up = summarize([rec(heel.id, 80, 1), rec(heel.id, 95, 5)], heel);
   assert.equal(up.trend, 'up');
